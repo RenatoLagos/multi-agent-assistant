@@ -26,7 +26,7 @@ alembic upgrade head
 
 # 4. Run
 cos-serve
-# → http://localhost:8000
+# → configure auth first (see "Remote access & authentication"); the API is loopback-only
 ```
 
 ---
@@ -283,13 +283,68 @@ GMAIL_REFRESH_TOKEN=...
 AUDIO_STORAGE_PATH=./data/audio
 
 # Server
-API_HOST=0.0.0.0
+API_HOST=127.0.0.1               # keep loopback-only; expose via `tailscale serve`
 API_PORT=8000
+
+# Authentication (see "Remote access & authentication")
+COS_API_KEY=...                  # bearer key for scripts
+AUTH_TAILSCALE_LOGINS=me@example.com   # comma-separated Tailscale logins
+AUTH_ALLOWED_ORIGINS=            # optional extra allowed Origins, comma-separated
 LOG_LEVEL=INFO
 LOG_FORMAT=console
 ```
 
 ---
+
+## Remote access & authentication
+
+Every route (REST, static pages, uploads, `/ws/chat`) requires authentication, except `GET /health`.
+With nothing configured the API rejects everything with 401 and logs an error at startup.
+
+A request is accepted if **either** applies:
+
+- **Tailscale identity** (browsers): `tailscale serve` strips any client-supplied `Tailscale-User-*`
+  headers and injects the caller's login. The login must be listed in `AUTH_TAILSCALE_LOGINS`
+  (header presence alone is not enough: users who accepted a node share also get the header).
+  Because the browser attaches this identity automatically, unsafe methods (anything but
+  GET/HEAD/OPTIONS) and every WebSocket handshake also need an `Origin` matching the public host
+  (`https://<host>.<tailnet>.ts.net`) or listed in `AUTH_ALLOWED_ORIGINS`.
+- **API key** (scripts such as `cos-capture`): `Authorization: Bearer <COS_API_KEY>`.
+
+### Setup
+
+1. Enable HTTPS certificates for your tailnet in the Tailscale admin console (DNS page).
+2. Keep the API on loopback (`API_HOST=127.0.0.1`, the default) and set `AUTH_TAILSCALE_LOGINS`.
+3. Expose it: `tailscale serve --bg 8000`, then check with `tailscale serve status`.
+   Undo with `tailscale serve reset`.
+4. Open `https://<host>.<tailnet>.ts.net` from any device in the tailnet. On the machine running
+   the API use that URL too: `http://localhost:8000` is rejected unless you send an API key.
+
+### API key for scripts
+
+```bash
+# Generate straight into a private file: umask 077 means it is never group/world readable,
+# and the key never touches your shell history or the terminal.
+# cos-capture runs from a GNOME shortcut and does not see your shell env, so it reads this file.
+(umask 077; mkdir -p ~/.config/chief-of-staff \
+  && python -c "import secrets; print(secrets.token_urlsafe(32))" > ~/.config/chief-of-staff/api_key)
+
+# Copy the same value into the server's .env without printing it:
+printf 'COS_API_KEY=%s\n' "$(< ~/.config/chief-of-staff/api_key)" >> .env
+```
+
+The key must be ASCII and at least 32 characters; a shorter one is ignored (all routes stay locked)
+and the server logs an error at startup.
+
+`cos-capture` reads `COS_API_KEY` first, then that file, and sends the key via curl's stdin so it
+never shows up in `ps`.
+
+### Trust boundary
+
+The identity header is only trustworthy because `tailscale serve` is the sole path to the port.
+Anything that can connect to `127.0.0.1:8000` directly could forge `Tailscale-User-Login`, so the
+API must stay loopback-only (`cos-serve` warns if `API_HOST` is not a loopback address). Do not use
+`tailscale funnel`: public traffic carries no identity and relies solely on the API key.
 
 ## API Routes
 
@@ -297,7 +352,7 @@ LOG_FORMAT=console
 
 | Module | Prefix | Key Endpoints |
 |--------|--------|---------------|
-| `health` | `/api/health` | Readiness check |
+| `health` | `/health` | Readiness check (the only unauthenticated route) |
 | `chat` | `/api/chat` | WebSocket for real-time chat |
 | `conversations` | `/api/conversations` | CRUD for chat history |
 | `notes` | `/api/notes` | List, archive, delete notes |

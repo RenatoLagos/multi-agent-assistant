@@ -11,16 +11,49 @@
 # notify-send, python3. The API must be running locally (`cos-serve`).
 #
 # Config via env: COS_API (default http://127.0.0.1:8000).
+# Auth: the API requires a bearer key. It is read from $COS_API_KEY or, since a GNOME shortcut
+# does not inherit your shell env, from ${XDG_CONFIG_HOME:-~/.config}/chief-of-staff/api_key
+# (first line; keep it chmod 600). The key is passed to curl on stdin, never on its command line.
 
 set -euo pipefail
 
 API="${COS_API:-http://127.0.0.1:8000}"
 STATE_DIR="${XDG_RUNTIME_DIR:-/tmp}/cos-capture"
-mkdir -p "$STATE_DIR"
-PIDFILE="$STATE_DIR/rec.pid"
-AUDIO="$STATE_DIR/rec.wav"
 
 notify() { notify-send -a "Second Brain" -- "$1" "${2:-}"; }
+
+# The fallback dir under /tmp has a predictable name: only trust it if it is ours and private.
+mkdir -m 700 -p "$STATE_DIR"
+# Older versions created it with the default umask; tighten it if it is really ours.
+if [[ ! -L "$STATE_DIR" && -d "$STATE_DIR" && -O "$STATE_DIR" ]]; then
+    chmod 700 "$STATE_DIR"
+fi
+if [[ -L "$STATE_DIR" || ! -d "$STATE_DIR" || ! -O "$STATE_DIR" \
+      || "$(stat -c '%a' "$STATE_DIR")" != "700" ]]; then
+    notify "❌ Directorio inseguro" "${STATE_DIR} debe ser un directorio tuyo con permisos 700."
+    exit 1
+fi
+PIDFILE="$STATE_DIR/rec.pid"
+AUDIO="$STATE_DIR/rec.wav"
+BODY="$STATE_DIR/resp.json"
+
+KEY_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/chief-of-staff/api_key"
+
+load_api_key() {
+    local key="${COS_API_KEY:-}"
+    if [[ -z "$key" && -r "$KEY_FILE" ]]; then
+        local mode
+        mode="$(stat -c '%a' "$KEY_FILE")"
+        if (( (8#$mode & 8#077) != 0 )); then
+            return 2
+        fi
+        IFS= read -r key <"$KEY_FILE" || true
+    fi
+    # Trim surrounding whitespace (including a stray CR).
+    key="${key#"${key%%[![:space:]]*}"}"
+    key="${key%"${key##*[![:space:]]}"}"
+    printf '%s' "$key"
+}
 
 # --- STOP: a recording is already in progress --------------------------------
 if [[ -f "$PIDFILE" ]] && kill -0 "$(<"$PIDFILE")" 2>/dev/null; then
@@ -40,10 +73,35 @@ if [[ -f "$PIDFILE" ]] && kill -0 "$(<"$PIDFILE")" 2>/dev/null; then
 
     notify "🧠 Procesando…" "Transcribiendo y guardando la idea."
 
-    resp="$(curl -sS -m 180 -F "file=@${AUDIO};type=audio/wav" "${API}/api/capture" 2>/dev/null)" || {
+    api_key="$(load_api_key)" || {
+        rm -f "$BODY"
+        notify "🔒 Clave de API insegura" "Ejecutá: chmod 600 ${KEY_FILE}"
+        exit 1
+    }
+    curl_args=(-sS -m 180 -o "$BODY" -w '%{http_code}' -F "file=@${AUDIO};type=audio/wav")
+    if [[ -n "$api_key" ]]; then
+        curl_args+=(-H @-)
+    fi
+
+    # `-H @-` reads the header from stdin (here-string), keeping the key out of `ps`.
+    http_code="$(curl "${curl_args[@]}" "${API}/api/capture" <<<"Authorization: Bearer ${api_key}" 2>/dev/null)" || {
+        rm -f "$BODY"
         notify "❌ Sin conexión" "¿Está corriendo cos-serve en ${API}?"
         exit 1
     }
+
+    if [[ "$http_code" == "401" || "$http_code" == "403" ]]; then
+        rm -f "$BODY"
+        if [[ -z "$api_key" ]]; then
+            notify "🔒 Falta la clave de API" "Definí COS_API_KEY o guardala en ${KEY_FILE}."
+        else
+            notify "🔒 Acceso denegado (HTTP ${http_code})" "Revisá que la clave coincida con COS_API_KEY del servidor."
+        fi
+        exit 1
+    fi
+
+    resp="$(<"$BODY")"
+    rm -f "$BODY"
 
     mapfile -t lines < <(printf '%s' "$resp" | python3 -c '
 import sys, json

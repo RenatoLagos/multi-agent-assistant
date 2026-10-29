@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import logging
 
 import structlog
@@ -18,6 +19,15 @@ _NAME_TO_LEVEL: dict[str, int] = {
 }
 
 logger = structlog.get_logger()
+
+
+def _is_loopback(host: str) -> bool:
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 async def _run() -> None:
@@ -46,6 +56,14 @@ async def _run() -> None:
         ws_max_size=50 * 1024 * 1024,  # 50MB for long audio messages
     )
     server = uvicorn.Server(config)
+
+    if not _is_loopback(settings.api_host):
+        logger.warning(
+            "api_reachable_on_network",
+            host=settings.api_host,
+            hint="bind to 127.0.0.1 and expose the API through `tailscale serve`; a direct "
+            "listener lets any network peer reach the port and forge Tailscale identity headers",
+        )
 
     logger.info("starting_server", host=settings.api_host, port=settings.api_port)
 

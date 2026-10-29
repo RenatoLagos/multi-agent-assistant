@@ -1,14 +1,18 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import SecretStr
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import Field, PrivateAttr, SecretStr, field_validator, model_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+MIN_API_KEY_LENGTH = 32
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
+    model_config = SettingsConfigDict(
+        env_file=".env", env_file_encoding="utf-8", populate_by_name=True
+    )
 
     # Database
     database_url: str = "postgresql+asyncpg://chief:chief@localhost:5432/chief_of_staff"
@@ -58,5 +62,57 @@ class Settings(BaseSettings):
     log_format: Literal["console", "json"] = "console"
 
     # API
-    api_host: str = "0.0.0.0"
+    # Loopback by default: expose the API remotely through `tailscale serve`, not by binding wide.
+    api_host: str = "127.0.0.1"
     api_port: int = 8000
+
+    # API authentication (see apps/api/auth.py). With neither api_key nor
+    # auth_tailscale_logins configured, every route except /health is rejected.
+    api_key: SecretStr | None = Field(default=None, validation_alias="COS_API_KEY")
+    # Tailscale login names (e.g. "me@example.com") allowed via `tailscale serve` identity
+    # headers. Comma-separated in the environment; compared case-insensitively.
+    auth_tailscale_logins: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    # Extra allowed Origins (e.g. "https://cos.example.ts.net") for ambient-auth unsafe requests.
+    auth_allowed_origins: Annotated[list[str], NoDecode] = Field(default_factory=list)
+
+    _api_key_problem: str | None = PrivateAttr(default=None)
+
+    @property
+    def api_key_problem(self) -> str | None:
+        """Why a configured API key was discarded ("too_short" / "non_ascii"), if it was."""
+        return self._api_key_problem
+
+    @field_validator("api_key", mode="before")
+    @classmethod
+    def _strip_api_key(cls, value: object) -> object:
+        # `COS_API_KEY=` (or whitespace only) in .env must mean "not configured".
+        if isinstance(value, SecretStr):
+            value = value.get_secret_value()
+        if isinstance(value, str):
+            value = value.strip()
+            return value or None
+        return value
+
+    @model_validator(mode="after")
+    def _discard_weak_api_key(self) -> Settings:
+        # Fail closed: a short or non-ASCII key is treated as unset. ASCII is enforced because
+        # HTTP header values are decoded as latin-1, so non-ASCII keys could never match reliably.
+        if self.api_key is None:
+            return self
+        key = self.api_key.get_secret_value()
+        problem = None
+        if len(key) < MIN_API_KEY_LENGTH:
+            problem = "too_short"
+        elif not key.isascii():
+            problem = "non_ascii"
+        if problem:
+            self._api_key_problem = problem
+            self.api_key = None
+        return self
+
+    @field_validator("auth_tailscale_logins", "auth_allowed_origins", mode="before")
+    @classmethod
+    def _split_comma_separated(cls, value: object) -> object:
+        if isinstance(value, str):
+            return [item.strip() for item in value.split(",") if item.strip()]
+        return value

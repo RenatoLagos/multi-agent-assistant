@@ -8,6 +8,7 @@ import structlog
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
+from chief_of_staff.apps.api.auth import AuthMiddleware
 from chief_of_staff.apps.api.routes.banking import router as banking_router
 from chief_of_staff.apps.api.routes.chat import router as chat_router
 from chief_of_staff.apps.api.routes.health import router as health_router
@@ -23,7 +24,7 @@ from chief_of_staff.apps.api.routes.projects import router as projects_router
 from chief_of_staff.apps.api.routes.reviews import router as reviews_router
 from chief_of_staff.apps.api.routes.tasks import router as tasks_router
 from chief_of_staff.apps.container import build_container
-from chief_of_staff.settings import Settings
+from chief_of_staff.settings import MIN_API_KEY_LENGTH, Settings
 
 logger = structlog.get_logger()
 
@@ -155,4 +156,38 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(reviews_router)
     app.include_router(flags_router)
     app.mount("/", StaticFiles(directory=str(STATIC_DIR), html=True), name="static")
+
+    # Added last so it is the outermost layer: wraps every route and the static mount.
+    app.add_middleware(
+        AuthMiddleware,
+        api_key=settings.api_key.get_secret_value() if settings.api_key else None,
+        tailscale_logins=settings.auth_tailscale_logins,
+        allowed_origins=settings.auth_allowed_origins,
+    )
+    _log_auth_mode(settings)
     return app
+
+
+def _log_auth_mode(settings: Settings) -> None:
+    if settings.api_key_problem:
+        logger.error(
+            "auth_api_key_rejected",
+            reason=settings.api_key_problem,
+            hint=f"COS_API_KEY must be ASCII and at least {MIN_API_KEY_LENGTH} characters; "
+            "generate one with: python -c \"import secrets; print(secrets.token_urlsafe(32))\"",
+        )
+    has_key = settings.api_key is not None
+    logins = len([x for x in settings.auth_tailscale_logins if x.strip()])
+    if not has_key and logins == 0:
+        logger.error(
+            "auth_not_configured",
+            hint="every route except /health will return 401; "
+            "set COS_API_KEY and/or AUTH_TAILSCALE_LOGINS",
+        )
+    else:
+        logger.info(
+            "auth_configured",
+            api_key=has_key,
+            tailscale_logins=logins,
+            extra_origins=len(settings.auth_allowed_origins),
+        )
