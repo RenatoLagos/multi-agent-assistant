@@ -22,16 +22,7 @@ from chief_of_staff.apps.api.routes.planner import router as planner_router
 from chief_of_staff.apps.api.routes.projects import router as projects_router
 from chief_of_staff.apps.api.routes.reviews import router as reviews_router
 from chief_of_staff.apps.api.routes.tasks import router as tasks_router
-from chief_of_staff.domain.services.classifier import ClassifierService
-from chief_of_staff.domain.services.orchestrator import OrchestratorService
-from chief_of_staff.infra.audio.openai_tts import OpenAITextToSpeech
-from chief_of_staff.infra.audio.whisper import WhisperTranscriber
-from chief_of_staff.infra.database.engine import build_engine, build_session_factory
-from chief_of_staff.infra.llm.anthropic import AnthropicClassifier, AnthropicLLM
-from chief_of_staff.infra.llm.fallback import FallbackLLM
-from chief_of_staff.infra.llm.openai_chat import OpenAIClassifier, OpenAILLM
-from chief_of_staff.infra.llm.openai_embeddings import OpenAIEmbeddings
-from chief_of_staff.infra.storage.filesystem import LocalAudioStore
+from chief_of_staff.apps.container import build_container
 from chief_of_staff.settings import Settings
 
 logger = structlog.get_logger()
@@ -44,117 +35,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
-        engine = build_engine(
-            settings.database_url,
-            pool_size=settings.database_pool_size,
-            echo=settings.database_echo,
-        )
-        app.state.engine = engine
-        app.state.session_factory = build_session_factory(engine)
-        app.state.audio_store = LocalAudioStore(settings.audio_storage_path)
-
-        # STT: Groq Whisper (fast, ~25ms) if key available, else local Whisper (slow, ~1s)
-        groq_key = settings.groq_api_key.get_secret_value()
-        if groq_key:
-            from chief_of_staff.infra.audio.groq_whisper import GroqWhisperTranscriber
-            app.state.transcriber = GroqWhisperTranscriber(api_key=groq_key)
-            logger.info("stt_provider", provider="groq_whisper")
-        else:
-            app.state.transcriber = WhisperTranscriber(
-                model_size=settings.whisper_model,
-                device=settings.whisper_device,
-                compute_type=settings.whisper_compute_type,
-            )
-            logger.info("stt_provider", provider="local_whisper")
-        app.state.tts = OpenAITextToSpeech(
-            api_key=settings.openai_api_key.get_secret_value(),
-            model=settings.tts_model,
-            voice=settings.tts_voice,
-        )
-
-        # LLM services — OpenAI primary, Anthropic fallback
-        anthropic_key = settings.anthropic_api_key.get_secret_value()
-        openai_key = settings.openai_api_key.get_secret_value()
-
-        classifier_llm = FallbackLLM(
-            primary=OpenAIClassifier(api_key=openai_key),
-            fallback=AnthropicClassifier(api_key=anthropic_key),
-        )
-        orchestrator_llm = FallbackLLM(
-            primary=OpenAILLM(api_key=openai_key, model="gpt-4o"),
-            fallback=AnthropicLLM(api_key=anthropic_key),
-        )
-
-        app.state.classifier = ClassifierService(classifier_llm)
-        app.state.orchestrator = OrchestratorService(orchestrator_llm)
-
-        # Unified classify+respond — single LLM call for chat flow
-        from chief_of_staff.domain.services.unified_chat import UnifiedChatService
-        app.state.unified_chat = UnifiedChatService(llm=orchestrator_llm)
-        app.state.embeddings = OpenAIEmbeddings(api_key=openai_key)
-        app.state.settings = settings
-
-        # Finance insights agent — gpt-4o for quick queries, gpt-5.4 for deep analysis
-        from chief_of_staff.domain.services.finance_insights import FinanceInsightsService
-        insights_llm = OpenAILLM(api_key=openai_key, model="gpt-4o")
-        deep_insights_llm = OpenAILLM(api_key=openai_key, model=settings.evaluator_model)
-        app.state.finance_insights = FinanceInsightsService(
-            session_factory=app.state.session_factory,
-            llm=insights_llm,
-            deep_llm=deep_insights_llm,
-        )
-
-        # Multi-agent orchestrator for analytical queries
-        from chief_of_staff.domain.services.agents.orchestrator_v2 import MultiAgentOrchestrator
-        app.state.multi_agent = MultiAgentOrchestrator(
-            openai_api_key=openai_key,
-            session_factory=app.state.session_factory,
-            router_model="gpt-4o-mini",
-            agent_model="gpt-4o",
-            finance_insights=app.state.finance_insights,
-        )
-
-        # Banking sync service with Fintoc + N26 email adapters
-        from chief_of_staff.domain.services.bank_sync import BankSyncService
-        from chief_of_staff.infra.banking.fintoc import FintocAdapter
-        providers: dict = {
-            "fintoc": FintocAdapter(api_key=settings.fintoc_api_key.get_secret_value()),
-        }
-
-        # N26 email adapter — only register if Gmail credentials are configured
-        gmail_client_id = settings.gmail_client_id
-        gmail_secret = settings.gmail_client_secret.get_secret_value()
-        gmail_refresh = settings.gmail_refresh_token.get_secret_value()
-        if gmail_client_id and gmail_secret and gmail_refresh:
-            # Google Calendar (same OAuth credentials)
-            from chief_of_staff.infra.google.calendar import GoogleCalendarClient
-            app.state.gcal = GoogleCalendarClient(
-                client_id=gmail_client_id,
-                client_secret=gmail_secret,
-                refresh_token=gmail_refresh,
-            )
-            logger.info("gcal_enabled")
-
-            from chief_of_staff.infra.banking.gmail_client import GmailClient
-            from chief_of_staff.infra.banking.n26_email import N26EmailAdapter
-            gmail_client = GmailClient(
-                client_id=gmail_client_id,
-                client_secret=gmail_secret,
-                refresh_token=gmail_refresh,
-            )
-            providers["n26_email"] = N26EmailAdapter(gmail=gmail_client)
-            app.state.gmail_client = gmail_client
-            logger.info("n26_email_provider_enabled")
-        else:
-            app.state.gmail_client = None
-            app.state.gcal = None
-            logger.info("n26_email_provider_disabled", reason="missing Gmail credentials")
-
-        app.state.bank_sync = BankSyncService(
-            session_factory=app.state.session_factory,
-            providers=providers,
-            categorizer_llm=classifier_llm,
-        )
+        container = await build_container(settings)
+        for name in (
+            "engine", "session_factory", "audio_store", "transcriber", "tts", "classifier",
+            "orchestrator", "unified_chat", "embeddings", "settings", "finance_insights",
+            "multi_agent", "bank_sync", "gcal", "gmail_client",
+        ):
+            setattr(app.state, name, getattr(container, name))
 
         # Background auto-sync: sync all bank-connected accounts every 4 hours
         import asyncio
@@ -238,13 +125,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         daily_task = asyncio.create_task(daily.run_loop())
 
         logger.info("app_started", api_port=settings.api_port, auto_sync="enabled_4h", daily_tasks=list(daily._tasks.keys()))
-        yield
-        daily_task.cancel()
-        sync_task.cancel()
-        if app.state.gmail_client:
-            await app.state.gmail_client.close()
-        await engine.dispose()
-        logger.info("app_stopped")
+        try:
+            yield
+        finally:
+            background = (daily_task, sync_task)
+            for task in background:
+                task.cancel()
+            await asyncio.gather(*background, return_exceptions=True)
+            await container.aclose()
+            logger.info("app_stopped")
 
     app = FastAPI(
         title="Chief of Staff",
