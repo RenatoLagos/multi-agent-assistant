@@ -12,6 +12,8 @@ from chief_of_staff.domain.models.note import Note
 
 logger = structlog.get_logger()
 
+TASK_DOMAINS = ("main_project", "secondary_project", "personal", "health", "learning")
+
 
 class SpecialistService:
     """Routes extracted data to the appropriate specialist table."""
@@ -46,9 +48,15 @@ async def _handle_task(uow: Any, note: Note, extracted: dict) -> dict:
     due_at = None
     if extracted.get("due_date"):
         try:
-            due_at = datetime.fromisoformat(extracted["due_date"]).replace(tzinfo=UTC)
+            parsed = datetime.fromisoformat(extracted["due_date"])
+            # Aware values are converted to UTC; naive values are assumed to be UTC.
+            due_at = parsed.astimezone(UTC) if parsed.tzinfo else parsed.replace(tzinfo=UTC)
         except (ValueError, TypeError):
             pass
+
+    domain = extracted.get("domain")
+    if domain not in TASK_DOMAINS:
+        domain = "personal"
 
     row = TaskRow(
         id=new_id(),
@@ -56,6 +64,7 @@ async def _handle_task(uow: Any, note: Note, extracted: dict) -> dict:
         title=extracted.get("title", note.title),
         due_at=due_at,
         priority=extracted.get("priority", "normal"),
+        domain=domain,
         is_reminder=note.note_type.value == "reminder",
         status="pending",
     )
@@ -63,6 +72,10 @@ async def _handle_task(uow: Any, note: Note, extracted: dict) -> dict:
     await uow._session.flush()
 
     return {"task_id": str(row.id), "due_at": str(due_at) if due_at else None, "priority": row.priority}
+
+
+# Public entry point for callers that already hold an open unit of work.
+persist_task = _handle_task
 
 
 async def _handle_reminder(uow: Any, note: Note, extracted: dict) -> dict:

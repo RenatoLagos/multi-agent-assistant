@@ -40,7 +40,6 @@ cos-serve
 | Projects | `/projects.html` | Project tracking with KPI metrics, idea evaluator |
 | Finance | `/finance.html` | Bank sync, expense/income tracking, budgets, insights |
 | Fitness | `/fitness.html` | Workout log, health metrics |
-| Graph | `/entities.html` | Knowledge graph — entities and relationships |
 | Dashboard | `/dashboard.html` | Overview stats, daily/weekly AI reviews |
 
 ---
@@ -310,8 +309,37 @@ LOG_FORMAT=console
 | `expenses` | `/api/expenses` | Expense queries |
 | `finance` | `/api/finance` | Debts, investments, summaries |
 | `fitness` | `/api/fitness` | Workouts, health metrics, habit streaks |
-| `entities` | `/api/entities` | Knowledge graph queries |
 | `reviews` | `/api/reviews` | AI-generated daily/weekly summaries |
+
+---
+
+## MCP Server
+
+`cos-mcp` runs a [Model Context Protocol](https://modelcontextprotocol.io) server over stdio so
+MCP clients (Claude Code, Claude Desktop, ...) can query and capture data in your Chief of Staff.
+
+It connects **directly to the database and LLM providers using your `.env`** (same settings as
+`cos-serve`). It does not go through the HTTP API, and `cos-serve` does not need to be running.
+Audio components (Whisper, TTS) and background loops (bank sync, scheduler) are not started.
+
+**Tools**
+
+| Tool | Kind | Description |
+|------|------|-------------|
+| 15 agent tools (`get_expense_summary`, `get_pending_tasks`, `ask_finance_insights`, ...) | read | Same read-only tools used by the in-app agents |
+| `search_notes(query, limit=5)` | read | Semantic search over notes (pgvector) |
+| `capture_note(text, title?, category?)` | write | Store a note; embedded in the background |
+| `create_task(title, description?, due_date?, priority?, domain?)` | write | Create a pending task |
+
+There are no update or delete tools.
+
+**Register with Claude Code**
+
+```bash
+claude mcp add chief-of-staff -- uv --directory /path/to/chief-of-staff run cos-mcp
+```
+
+Run `uv sync` once in the repo first. Logs go to stderr; stdout is reserved for the protocol.
 
 ---
 

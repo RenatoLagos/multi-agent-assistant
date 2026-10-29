@@ -13,6 +13,22 @@ from chief_of_staff.domain.ports.unit_of_work import UnitOfWork
 
 logger = structlog.get_logger()
 
+# Strong references so fire-and-forget tasks aren't garbage collected; also lets
+# short-lived processes (MCP) wait for them before exiting.
+_background_tasks: set[asyncio.Task[None]] = set()
+
+
+async def wait_for_background_tasks(timeout: float = 10.0) -> None:
+    """Wait (up to ``timeout`` seconds) for in-flight background embedding tasks."""
+    if not _background_tasks:
+        return
+    _, pending = await asyncio.wait(set(_background_tasks), timeout=timeout)
+    if pending:
+        logger.warning("background_tasks_unfinished", count=len(pending), timeout=timeout)
+        for task in pending:
+            task.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
+
 # Map intent categories to note types
 _CATEGORY_TO_NOTE_TYPE: dict[Category, NoteType] = {
     Category.TASK: NoteType.TASK,
@@ -65,7 +81,7 @@ class MemoryService:
             await self._uow.commit()
 
         # Generate embedding in background — don't block the response
-        asyncio.create_task(self._embed_note(note.id, text))
+        self.schedule_embedding(note.id, text)
 
         logger.info(
             "note_stored",
@@ -74,6 +90,12 @@ class MemoryService:
             title=title[:80],
         )
         return note
+
+    def schedule_embedding(self, note_id: EntityId, text: str) -> None:
+        """Embed and store a note's vector in the background (fire-and-forget)."""
+        task = asyncio.create_task(self._embed_note(note_id, text))
+        _background_tasks.add(task)
+        task.add_done_callback(_background_tasks.discard)
 
     async def _embed_note(self, note_id: EntityId, text: str) -> None:
         """Background task: generate and store embedding for a note."""
@@ -93,12 +115,20 @@ class MemoryService:
         except Exception:
             logger.exception("background_embedding_failed", note_id=str(note_id))
 
-    async def search(self, query: str, limit: int = 5) -> list[MemoryMatch]:
-        """Semantic search across stored notes."""
+    async def search(
+        self, query: str, limit: int = 5, *, raise_on_error: bool = False
+    ) -> list[MemoryMatch]:
+        """Semantic search across stored notes.
+
+        By default an embedding failure is logged and yields no results. With
+        ``raise_on_error=True`` the failure is propagated to the caller.
+        """
         try:
             query_embedding = await self._embeddings.embed(query)
         except Exception:
             logger.exception("query_embedding_failed")
+            if raise_on_error:
+                raise
             return []
 
         async with self._uow:

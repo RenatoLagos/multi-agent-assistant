@@ -18,6 +18,7 @@ dependencies = [
     "faster-whisper>=1.1.0",
     "tavily-python>=0.5.0",
     "python-multipart>=0.0.9",
+    "mcp>=2.3.0,<3",
     "sqlglot>=25,<31",
 ]
 
@@ -33,6 +34,7 @@ dev = [
 
 [project.scripts]
 cos-serve = "chief_of_staff.cli.serve:main"
+cos-mcp = "chief_of_staff.apps.mcp.server:main"
 
 [build-system]
 requires = ["hatchling"]

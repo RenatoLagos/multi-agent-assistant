@@ -10,6 +10,10 @@ from openai import AsyncOpenAI
 logger = structlog.get_logger()
 
 
+class ToolInputError(ValueError):
+    """Raised by tool handlers for invalid input; the message is safe to show to callers."""
+
+
 @dataclass
 class Tool:
     name: str
