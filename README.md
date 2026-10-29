@@ -315,6 +315,29 @@ LOG_FORMAT=console
 
 ---
 
+## Finance Query Role (required for finance questions)
+
+Finance insights run LLM-generated SQL. Queries are AST-validated (single read-only statement,
+allowlisted tables and functions) and executed in a read-only transaction with a 5s timeout. As
+defense in depth they only run on a dedicated non-superuser role that can only `SELECT` those
+tables. **The feature is disabled until this role is configured**: without
+`FINANCE_QUERY_DATABASE_URL`, finance questions return a "not configured" message and no SQL is
+generated or executed. A superuser role is also refused at the first query.
+
+1. Run `infra/scripts/create_finance_readonly_role.sql` against the docker-compose Postgres,
+   passing the password as a psql variable so it never lands in a tracked file (the script is
+   re-runnable and refuses to run without the variable):
+
+   ```bash
+   read -rs FINANCE_PW   # type a strong password
+   docker compose -f infra/compose/docker-compose.yml exec -T postgres \
+     psql -U chief -d chief_of_staff -v finance_password="$FINANCE_PW" \
+     < infra/scripts/create_finance_readonly_role.sql
+   ```
+
+2. Set `FINANCE_QUERY_DATABASE_URL=postgresql+asyncpg://finance_readonly:<password>@localhost:5432/chief_of_staff`
+   in `.env` and restart the app.
+
 ## Design System
 
 Marathon-inspired dark tactical HUD aesthetic. Two shared CSS files:

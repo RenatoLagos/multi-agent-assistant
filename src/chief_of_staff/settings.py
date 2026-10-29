@@ -33,6 +33,11 @@ class Settings(BaseSettings):
     gmail_client_secret: SecretStr = SecretStr("")
     gmail_refresh_token: SecretStr = SecretStr("")
 
+    # Least-privilege DSN used only by the finance text-to-SQL service
+    # (see infra/scripts/create_finance_readonly_role.sql). When unset, finance questions are
+    # disabled; database_url is never used as a fallback.
+    finance_query_database_url: SecretStr | None = None
+
     # Evaluator
     evaluator_model: str = "gpt-5.4"
 

@@ -47,18 +47,21 @@ class Container:
     bank_sync: BankSyncService
     gcal: Any | None
     gmail_client: Any | None
+    finance_engine: AsyncEngine | None = None
     # Audio components are only built when requested (local Whisper loads a model).
     transcriber: Any | None = None
     tts: Any | None = None
 
     async def aclose(self) -> None:
-        """Release external resources (Gmail HTTP client, DB engine).
+        """Release external resources (Gmail HTTP client, DB engines).
 
         Each step is independent: a failure is logged and never skips the others.
         """
         steps: list[tuple[str, Any]] = []
         if self.gmail_client:
             steps.append(("gmail_client", self.gmail_client.close))
+        if self.finance_engine is not None:
+            steps.append(("finance_engine", self.finance_engine.dispose))
         steps.append(("engine", self.engine.dispose))
         for name, close in steps:
             try:
@@ -123,9 +126,27 @@ async def build_container(settings: Settings, *, with_audio: bool = True) -> Con
     unified_chat = UnifiedChatService(llm=orchestrator_llm)
     embeddings = OpenAIEmbeddings(api_key=openai_key)
 
+    # Optional separate least-privilege connection for LLM-generated SQL
+    finance_engine: AsyncEngine | None = None
+    # No fallback to the main connection: without the role, finance SQL stays disabled.
+    finance_session_factory = None
+    if settings.finance_query_database_url is not None:
+        finance_engine = build_engine(
+            settings.finance_query_database_url.get_secret_value(),
+            pool_size=2,
+            echo=False,
+        )
+        finance_session_factory = build_session_factory(finance_engine)
+        logger.info("finance_query_readonly_role_enabled")
+    else:
+        logger.warning(
+            "finance_query_disabled",
+            reason="FINANCE_QUERY_DATABASE_URL is not set; see README: Finance Query Role",
+        )
+
     # Finance insights agent — gpt-4o for quick queries, deeper model for deep analysis
     finance_insights = FinanceInsightsService(
-        session_factory=session_factory,
+        session_factory=finance_session_factory,
         llm=OpenAILLM(api_key=openai_key, model="gpt-4o"),
         deep_llm=OpenAILLM(api_key=openai_key, model=settings.evaluator_model),
     )
@@ -195,6 +216,7 @@ async def build_container(settings: Settings, *, with_audio: bool = True) -> Con
         bank_sync=bank_sync,
         gcal=gcal,
         gmail_client=gmail_client,
+        finance_engine=finance_engine,
         transcriber=transcriber,
         tts=tts,
     )
