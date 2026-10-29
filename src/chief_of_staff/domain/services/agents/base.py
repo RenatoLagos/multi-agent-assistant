@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import Any, Callable, Awaitable
 
 import structlog
@@ -14,12 +15,66 @@ class ToolInputError(ValueError):
     """Raised by tool handlers for invalid input; the message is safe to show to callers."""
 
 
+class ToolTrust(StrEnum):
+    """Data-isolation class of a tool, consumed by ``TurnGuard``.
+
+    ``INTERNAL`` is the safe default: any tool that is not explicitly marked as external is
+    treated as touching the user's private data.
+    """
+
+    INTERNAL = "internal"  # reads the user's private data
+    EXTERNAL = "external"  # untrusted external MCP server: output is untrusted, args may leak
+    EXTERNAL_TRUSTED = "external_trusted"  # server the user trusts with internal data
+    NEUTRAL = "neutral"  # touches neither (e.g. handoffs)
+
+
+BLOCKED_EXTERNAL_MESSAGE = (
+    "Blocked: this request already used your internal data, so external tools are disabled "
+    "for the rest of this request. Ask for the external action in a separate message."
+)
+BLOCKED_INTERNAL_MESSAGE = (
+    "Blocked: this request already used external tools, so internal data tools are disabled "
+    "for the rest of this request. Ask for the internal data in a separate message."
+)
+
+
+class TurnGuard:
+    """Per-turn mutual exclusion between internal-data tools and untrusted external tools.
+
+    One instance is created per ``MultiAgentOrchestrator.run`` call and shared by every agent
+    and handoff hop in that turn, so a handoff cannot reset it. Once an internal tool has run,
+    untrusted external tools are refused (nothing private can be sent out), and vice versa
+    (untrusted output cannot steer reads of private data). Trusted external tools are exempt.
+    """
+
+    def __init__(self) -> None:
+        self.used_internal = False
+        self.used_external = False
+
+    def check(self, tool: Tool) -> str | None:
+        """Return the refusal message if ``tool`` must not run now, else ``None``."""
+        if tool.trust is ToolTrust.EXTERNAL and self.used_internal:
+            return BLOCKED_EXTERNAL_MESSAGE
+        if tool.trust is ToolTrust.INTERNAL and self.used_external:
+            return BLOCKED_INTERNAL_MESSAGE
+        return None
+
+    def record(self, tool: Tool) -> None:
+        """Mark the tool class as used. Called BEFORE the handler runs: a handler that raises
+        may already have read or sent data, so failure must not leave the turn unflagged."""
+        if tool.trust is ToolTrust.INTERNAL:
+            self.used_internal = True
+        elif tool.trust is ToolTrust.EXTERNAL:
+            self.used_external = True
+
+
 @dataclass
 class Tool:
     name: str
     description: str
     parameters: dict
     handler: Callable[..., Awaitable[Any]]
+    trust: ToolTrust = ToolTrust.INTERNAL
 
     def to_openai_schema(self) -> dict:
         return {
@@ -40,6 +95,10 @@ class AgentResult:
     handoff_chain: list[str] = field(default_factory=list)
     input_tokens: int = 0
     output_tokens: int = 0
+    # True when untrusted (ToolTrust.EXTERNAL) tools ran anywhere in the turn: the text may then
+    # embed third-party content and must be treated as untrusted data when it is fed back as
+    # conversation history. Set by ``MultiAgentOrchestrator.run`` from the shared TurnGuard.
+    used_untrusted_external: bool = False
 
 
 @dataclass
@@ -102,9 +161,19 @@ class Agent:
         return schemas
 
     async def run(
-        self, user_message: str, history: list[dict] | None = None, max_iterations: int = 5
+        self,
+        user_message: str,
+        history: list[dict] | None = None,
+        max_iterations: int = 5,
+        guard: TurnGuard | None = None,
     ) -> AgentResult | HandoffRequest:
-        """Execute the agent loop. Returns final text or a handoff request."""
+        """Execute the agent loop. Returns final text or a handoff request.
+
+        ``guard`` (shared across the whole turn) is checked right before every tool handler
+        runs. Fail closed: when omitted, a fresh ``TurnGuard`` is used so the internal/external
+        exclusion still holds within this single call.
+        """
+        guard = guard if guard is not None else TurnGuard()
         messages: list[dict] = [{"role": "system", "content": self.system_prompt}]
         if history:
             messages.extend(history)
@@ -189,7 +258,13 @@ class Agent:
                 tool = next((t for t in self.tools if t.name == tool_name), None)
                 if tool is None:
                     result = f"Tool {tool_name} not found"
+                elif (blocked := guard.check(tool)) is not None:
+                    logger.info(
+                        "tool_blocked_by_turn_guard", tool=tool_name, trust=tool.trust.value
+                    )
+                    result = blocked
                 else:
+                    guard.record(tool)
                     try:
                         result = await tool.handler(**args)
                     except Exception as e:

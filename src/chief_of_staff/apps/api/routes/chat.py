@@ -159,7 +159,7 @@ async def chat_ws(websocket: WebSocket) -> None:
                         if m["role"] == "user":
                             history.add_user(m["content"])
                         else:
-                            history.add_assistant(m["content"])
+                            history.add_assistant(m["content"], untrusted=bool(m.get("untrusted")))
                     is_first_message = False
                     await websocket.send_text(json.dumps({"type": "conversation_loaded", "conversation_id": load_id}))
                 continue
@@ -261,6 +261,7 @@ async def chat_ws(websocket: WebSocket) -> None:
                 intent = result.intent
                 response_text = result.response_text
                 agent_meta: dict | None = None
+                reply_untrusted = False  # reply built from untrusted external tool output
 
                 # --- Act on intent ---
 
@@ -397,6 +398,7 @@ async def chat_ws(websocket: WebSocket) -> None:
                         multi_agent = app.state.multi_agent
                         agent_result = await multi_agent.run(user_text, history=history.to_messages())
                         response_text = agent_result.text
+                        reply_untrusted = agent_result.used_untrusted_external
                         agent_meta = {
                             "agent": agent_result.agent_name,
                             "chain": agent_result.handoff_chain,
@@ -409,7 +411,7 @@ async def chat_ws(websocket: WebSocket) -> None:
 
                 # --- Conversation management ---
                 history.add_user(user_text)
-                history.add_assistant(response_text)
+                history.add_assistant(response_text, untrusted=reply_untrusted)
 
                 if conv_id is None:
                     from chief_of_staff.domain.models.base import new_id as gen_id
@@ -424,7 +426,9 @@ async def chat_ws(websocket: WebSocket) -> None:
                     }))
 
                 await save_message(session_factory, conv_id, "user", user_text)
-                await save_message(session_factory, conv_id, "assistant", response_text)
+                await save_message(
+                    session_factory, conv_id, "assistant", response_text, untrusted=reply_untrusted
+                )
 
                 if is_first_message:
                     is_first_message = False
@@ -538,6 +542,7 @@ async def upload_audio(request: Request, file: UploadFile, conversation_id: str 
     intent = result.intent
     response_text = result.response_text
     agent_meta = None
+    reply_untrusted = False  # reply built from untrusted external tool output
     idea_draft = None
     workout_draft = None
 
@@ -584,6 +589,7 @@ async def upload_audio(request: Request, file: UploadFile, conversation_id: str 
             multi_agent = request.app.state.multi_agent
             agent_result = await multi_agent.run(user_text, history=_http_history.to_messages())
             response_text = agent_result.text
+            reply_untrusted = agent_result.used_untrusted_external
             agent_meta = {
                 "agent": agent_result.agent_name,
                 "chain": agent_result.handoff_chain,
@@ -594,7 +600,7 @@ async def upload_audio(request: Request, file: UploadFile, conversation_id: str 
 
     # Persist conversation
     _http_history.add_user(user_text)
-    _http_history.add_assistant(response_text)
+    _http_history.add_assistant(response_text, untrusted=reply_untrusted)
 
     import uuid as _uuid
     conv_id = None
@@ -613,7 +619,9 @@ async def upload_audio(request: Request, file: UploadFile, conversation_id: str 
             await uow_conv.commit()
 
     await save_message(session_factory, conv_id, "user", user_text)
-    await save_message(session_factory, conv_id, "assistant", response_text)
+    await save_message(
+        session_factory, conv_id, "assistant", response_text, untrusted=reply_untrusted
+    )
 
     if not conversation_id:
         await auto_title(session_factory, conv_id, classifier._llm, user_text)

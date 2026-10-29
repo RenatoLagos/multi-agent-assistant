@@ -1,0 +1,33 @@
+{
+  "servers": {
+    "time": {
+      "transport": "stdio",
+      "command": "uvx",
+      "args": [
+        "mcp-server-time"
+      ],
+      "allowed_tools": [
+        "get_current_time",
+        "convert_time"
+      ],
+      "agents": [
+        "external"
+      ],
+      "timeout_seconds": 30
+    },
+    "docs": {
+      "transport": "http",
+      "url": "https://mcp.example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer ${DOCS_MCP_TOKEN}"
+      },
+      "allowed_tools": [
+        "search_docs"
+      ],
+      "agents": [
+        "external"
+      ],
+      "enabled": false
+    }
+  }
+}

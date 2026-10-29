@@ -119,12 +119,19 @@ async def delete_conversation(request: Request, conv_id: UUID) -> dict:
     return {"status": "deleted"}
 
 
-async def save_message(session_factory, conv_id: UUID, role: str, content: str) -> None:
-    """Save a message to a conversation."""
+async def save_message(
+    session_factory, conv_id: UUID, role: str, content: str, *, untrusted: bool = False
+) -> None:
+    """Save a message to a conversation.
+
+    ``untrusted`` marks an assistant reply built from untrusted external tool output so it is
+    fenced as data when the conversation is reloaded into model history.
+    """
     uow = SQLAlchemyUnitOfWork(session_factory)
     async with uow:
         uow._session.add(ConversationMessageRow(
             id=new_id(), conversation_id=conv_id, role=role, content=content,
+            untrusted=untrusted,
         ))
         await uow._session.execute(
             update(ConversationRow)
@@ -163,4 +170,4 @@ async def load_history_from_db(session_factory, conv_id: UUID) -> list[dict]:
             .where(ConversationMessageRow.conversation_id == conv_id)
             .order_by(ConversationMessageRow.created_at.asc())
         )).scalars().all()
-    return [{"role": m.role, "content": m.content} for m in msgs]
+    return [{"role": m.role, "content": m.content, "untrusted": m.untrusted} for m in msgs]

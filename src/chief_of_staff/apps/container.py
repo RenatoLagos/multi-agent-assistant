@@ -22,11 +22,14 @@ from chief_of_staff.infra.llm.anthropic import AnthropicClassifier, AnthropicLLM
 from chief_of_staff.infra.llm.fallback import FallbackLLM
 from chief_of_staff.infra.llm.openai_chat import OpenAIClassifier, OpenAILLM
 from chief_of_staff.infra.llm.openai_embeddings import OpenAIEmbeddings
+from chief_of_staff.infra.mcp.client import MCPClientManager
+from chief_of_staff.infra.mcp.config import KNOWN_AGENTS
 from chief_of_staff.infra.storage.filesystem import LocalAudioStore
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
+    from chief_of_staff.domain.services.agents.base import Tool
     from chief_of_staff.settings import Settings
 
 logger = structlog.get_logger()
@@ -51,13 +54,16 @@ class Container:
     # Audio components are only built when requested (local Whisper loads a model).
     transcriber: Any | None = None
     tts: Any | None = None
+    mcp_clients: MCPClientManager | None = None
 
     async def aclose(self) -> None:
-        """Release external resources (Gmail HTTP client, DB engines).
+        """Release external resources (MCP clients, Gmail HTTP client, DB engines).
 
         Each step is independent: a failure is logged and never skips the others.
         """
         steps: list[tuple[str, Any]] = []
+        if self.mcp_clients is not None:
+            steps.append(("mcp_clients", self.mcp_clients.aclose))
         if self.gmail_client:
             steps.append(("gmail_client", self.gmail_client.close))
         if self.finance_engine is not None:
@@ -70,7 +76,37 @@ class Container:
                 logger.exception("container_close_failed", resource=name)
 
 
-async def build_container(settings: Settings, *, with_audio: bool = True) -> Container:
+async def build_container(
+    settings: Settings, *, with_audio: bool = True, with_mcp_clients: bool = False
+) -> Container:
+    """Build the shared services.
+
+    ``with_mcp_clients`` starts connections to external MCP servers (``MCP_CLIENT_CONFIG``).
+    MCP client contexts are bound to the task that opened them, so the caller must run
+    ``build_container`` and ``Container.aclose`` in the same task.
+    """
+    mcp_clients: MCPClientManager | None = None
+    external_tools: dict[str, list[Tool]] = {}
+    if with_mcp_clients and settings.mcp_client_config is not None:
+        mcp_clients = MCPClientManager.from_config_file(settings.mcp_client_config)
+    if mcp_clients is None:
+        return await _assemble(settings, with_audio, None, external_tools)
+    try:
+        await mcp_clients.start()
+        external_tools = {agent: mcp_clients.tools_for(agent) for agent in KNOWN_AGENTS}
+        return await _assemble(settings, with_audio, mcp_clients, external_tools)
+    except BaseException:
+        # Never leak runner tasks / subprocesses when startup or a later step fails.
+        await mcp_clients.aclose()
+        raise
+
+
+async def _assemble(
+    settings: Settings,
+    with_audio: bool,
+    mcp_clients: MCPClientManager | None,
+    external_tools: dict[str, list[Tool]],
+) -> Container:
     engine = build_engine(
         settings.database_url,
         pool_size=settings.database_pool_size,
@@ -158,6 +194,7 @@ async def build_container(settings: Settings, *, with_audio: bool = True) -> Con
         router_model="gpt-4o-mini",
         agent_model="gpt-4o",
         finance_insights=finance_insights,
+        external_tools=external_tools,
     )
 
     # Banking sync service with Fintoc + N26 email adapters
@@ -219,4 +256,5 @@ async def build_container(settings: Settings, *, with_audio: bool = True) -> Con
         finance_engine=finance_engine,
         transcriber=transcriber,
         tts=tts,
+        mcp_clients=mcp_clients,
     )

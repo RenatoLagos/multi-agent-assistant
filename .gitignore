@@ -50,3 +50,6 @@ htmlcov/
 # Local tooling metadata
 .atl/
 mis_ideas.txt
+
+# MCP client config (may reference secrets via ${VAR}; keep local)
+mcp_servers.json

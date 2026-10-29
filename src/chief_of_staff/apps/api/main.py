@@ -37,105 +37,109 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
-        container = await build_container(settings)
-        for name in (
-            "engine", "session_factory", "audio_store", "transcriber", "tts", "classifier",
-            "orchestrator", "unified_chat", "embeddings", "settings", "finance_insights",
-            "multi_agent", "bank_sync", "gcal", "gmail_client",
-        ):
-            setattr(app.state, name, getattr(container, name))
-
-        # Background auto-sync: sync all bank-connected accounts every 4 hours
+        # Same task as container.aclose() in the finally below: MCP client contexts need it.
+        container = await build_container(settings, with_mcp_clients=True)
         import asyncio
-        from sqlalchemy import select as sa_select
-        from chief_of_staff.infra.database.orm import BankAccountRow
-        from chief_of_staff.infra.database.repositories.unit_of_work import SQLAlchemyUnitOfWork
 
-        from chief_of_staff.apps.api.routes.flags import is_enabled
-
-        async def auto_sync_loop():
-            INTERVAL = 4 * 60 * 60  # 4 hours
-            await asyncio.sleep(60)  # initial delay: let the app fully start
-            while True:
-                try:
-                    if not await is_enabled(app.state.session_factory, "finance_enabled", default=True):
-                        logger.debug("auto_sync_skipped_finance_disabled")
-                        await asyncio.sleep(INTERVAL)
-                        continue
-                    uow = SQLAlchemyUnitOfWork(app.state.session_factory)
-                    async with uow:
-                        rows = (await uow._session.execute(
-                            sa_select(BankAccountRow).where(
-                                BankAccountRow.status == "active",
-                                BankAccountRow.provider != "csv",
-                            )
-                        )).scalars().all()
-                    for acc in rows:
-                        try:
-                            result = await app.state.bank_sync.sync_account(acc.id)
-                            logger.info("auto_sync_done", account_id=str(acc.id), institution=acc.institution, **result)
-                        except Exception:
-                            logger.exception("auto_sync_account_failed", account_id=str(acc.id))
-                except Exception:
-                    logger.exception("auto_sync_loop_failed")
-                await asyncio.sleep(INTERVAL)
-
-        sync_task = asyncio.create_task(auto_sync_loop())
-
-        # Daily scheduled tasks (runs once per day at 21:00 UTC)
-        from chief_of_staff.domain.services.daily_tasks import DailyScheduler
-        from chief_of_staff.domain.services.notifications import notification_manager
-        daily = DailyScheduler(run_hour=21)
-
-        # Task: Nightly bank sync
-        async def nightly_bank_sync():
-            uow = SQLAlchemyUnitOfWork(app.state.session_factory)
-            async with uow:
-                rows = (await uow._session.execute(
-                    sa_select(BankAccountRow).where(BankAccountRow.status == "active", BankAccountRow.provider != "csv")
-                )).scalars().all()
-            for acc in rows:
-                try:
-                    result = await app.state.bank_sync.sync_account(acc.id)
-                    logger.info("nightly_sync_done", account_id=str(acc.id), **result)
-                except Exception:
-                    logger.exception("nightly_sync_failed", account_id=str(acc.id))
-
-        # Task: Notify unapproved expenses
-        async def notify_pending_expenses():
-            from chief_of_staff.infra.database.orm import BankTransactionRow
-            from sqlalchemy import func as sa_func
-            uow = SQLAlchemyUnitOfWork(app.state.session_factory)
-            async with uow:
-                count = (await uow._session.execute(
-                    sa_select(sa_func.count()).select_from(BankTransactionRow).where(
-                        BankTransactionRow.status == "pending_review"
-                    )
-                )).scalar() or 0
-            if count > 0:
-                await notification_manager.broadcast({
-                    "type": "notification",
-                    "level": "reminder",
-                    "title": f"{count} unapproved transaction{'s' if count != 1 else ''}",
-                    "message": "Review and approve your pending expenses in Finance.",
-                })
-                logger.info("pending_expenses_notification", count=count)
-
-        daily.register("bank_sync", nightly_bank_sync)
-        daily.register("pending_expenses", notify_pending_expenses)
-        app.state.daily_scheduler = daily
-        daily_task = asyncio.create_task(daily.run_loop())
-
-        logger.info("app_started", api_port=settings.api_port, auto_sync="enabled_4h", daily_tasks=list(daily._tasks.keys()))
+        sync_task = daily_task = None
         try:
+            for name in (
+                "engine", "session_factory", "audio_store", "transcriber", "tts", "classifier",
+                "orchestrator", "unified_chat", "embeddings", "settings", "finance_insights",
+                "multi_agent", "bank_sync", "gcal", "gmail_client",
+            ):
+                setattr(app.state, name, getattr(container, name))
+
+            # Background auto-sync: sync all bank-connected accounts every 4 hours
+            from sqlalchemy import select as sa_select
+            from chief_of_staff.infra.database.orm import BankAccountRow
+            from chief_of_staff.infra.database.repositories.unit_of_work import SQLAlchemyUnitOfWork
+
+            from chief_of_staff.apps.api.routes.flags import is_enabled
+
+            async def auto_sync_loop():
+                INTERVAL = 4 * 60 * 60  # 4 hours
+                await asyncio.sleep(60)  # initial delay: let the app fully start
+                while True:
+                    try:
+                        if not await is_enabled(app.state.session_factory, "finance_enabled", default=True):
+                            logger.debug("auto_sync_skipped_finance_disabled")
+                            await asyncio.sleep(INTERVAL)
+                            continue
+                        uow = SQLAlchemyUnitOfWork(app.state.session_factory)
+                        async with uow:
+                            rows = (await uow._session.execute(
+                                sa_select(BankAccountRow).where(
+                                    BankAccountRow.status == "active",
+                                    BankAccountRow.provider != "csv",
+                                )
+                            )).scalars().all()
+                        for acc in rows:
+                            try:
+                                result = await app.state.bank_sync.sync_account(acc.id)
+                                logger.info("auto_sync_done", account_id=str(acc.id), institution=acc.institution, **result)
+                            except Exception:
+                                logger.exception("auto_sync_account_failed", account_id=str(acc.id))
+                    except Exception:
+                        logger.exception("auto_sync_loop_failed")
+                    await asyncio.sleep(INTERVAL)
+
+            sync_task = asyncio.create_task(auto_sync_loop())
+
+            # Daily scheduled tasks (runs once per day at 21:00 UTC)
+            from chief_of_staff.domain.services.daily_tasks import DailyScheduler
+            from chief_of_staff.domain.services.notifications import notification_manager
+            daily = DailyScheduler(run_hour=21)
+
+            # Task: Nightly bank sync
+            async def nightly_bank_sync():
+                uow = SQLAlchemyUnitOfWork(app.state.session_factory)
+                async with uow:
+                    rows = (await uow._session.execute(
+                        sa_select(BankAccountRow).where(BankAccountRow.status == "active", BankAccountRow.provider != "csv")
+                    )).scalars().all()
+                for acc in rows:
+                    try:
+                        result = await app.state.bank_sync.sync_account(acc.id)
+                        logger.info("nightly_sync_done", account_id=str(acc.id), **result)
+                    except Exception:
+                        logger.exception("nightly_sync_failed", account_id=str(acc.id))
+
+            # Task: Notify unapproved expenses
+            async def notify_pending_expenses():
+                from chief_of_staff.infra.database.orm import BankTransactionRow
+                from sqlalchemy import func as sa_func
+                uow = SQLAlchemyUnitOfWork(app.state.session_factory)
+                async with uow:
+                    count = (await uow._session.execute(
+                        sa_select(sa_func.count()).select_from(BankTransactionRow).where(
+                            BankTransactionRow.status == "pending_review"
+                        )
+                    )).scalar() or 0
+                if count > 0:
+                    await notification_manager.broadcast({
+                        "type": "notification",
+                        "level": "reminder",
+                        "title": f"{count} unapproved transaction{'s' if count != 1 else ''}",
+                        "message": "Review and approve your pending expenses in Finance.",
+                    })
+                    logger.info("pending_expenses_notification", count=count)
+
+            daily.register("bank_sync", nightly_bank_sync)
+            daily.register("pending_expenses", notify_pending_expenses)
+            app.state.daily_scheduler = daily
+            daily_task = asyncio.create_task(daily.run_loop())
+
+            logger.info("app_started", api_port=settings.api_port, auto_sync="enabled_4h", daily_tasks=list(daily._tasks.keys()))
             yield
         finally:
-            background = (daily_task, sync_task)
+            # Also runs when startup fails midway, so MCP clients and DB engines never leak.
+            background = [t for t in (daily_task, sync_task) if t is not None]
             for task in background:
                 task.cancel()
             await asyncio.gather(*background, return_exceptions=True)
             await container.aclose()
-            logger.info("app_stopped")
+        logger.info("app_stopped")
 
     app = FastAPI(
         title="Chief of Staff",

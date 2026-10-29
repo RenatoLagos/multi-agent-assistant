@@ -42,6 +42,11 @@ class Settings(BaseSettings):
     # disabled; database_url is never used as a fallback.
     finance_query_database_url: SecretStr | None = None
 
+    # JSON file describing external MCP servers whose tools the in-app agents may use
+    # (see README: MCP client). Unset = no external tools. `~` is expanded; relative paths
+    # (here and in stdio `command`/`args`) resolve against the process working directory.
+    mcp_client_config: Path | None = None
+
     # Interactive API docs (/docs, /redoc, /openapi.json). Off by default: Swagger UI/ReDoc load
     # assets from cdn.jsdelivr.net, so enabling them relaxes the CSP on exactly those paths.
     api_docs_enabled: bool = False
@@ -113,6 +118,18 @@ class Settings(BaseSettings):
             self._api_key_problem = problem
             self.api_key = None
         return self
+
+    @field_validator("mcp_client_config", mode="before")
+    @classmethod
+    def _blank_mcp_config_is_unset(cls, value: object) -> object:
+        # `MCP_CLIENT_CONFIG=` in .env must mean "not configured", not Path("").
+        if isinstance(value, str) and not value.strip():
+            return None
+        if isinstance(value, str):
+            return Path(value.strip()).expanduser()
+        if isinstance(value, Path):
+            return value.expanduser()
+        return value
 
     @field_validator("auth_tailscale_logins", "auth_allowed_origins", mode="before")
     @classmethod

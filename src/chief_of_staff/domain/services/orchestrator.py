@@ -7,6 +7,7 @@ import structlog
 from chief_of_staff.domain.models.intent import Action, Intent
 from chief_of_staff.domain.ports.llm import LLMResponse
 from chief_of_staff.domain.ports.memory import MemoryMatch
+from chief_of_staff.domain.services.untrusted import wrap_untrusted_history
 
 logger = structlog.get_logger()
 
@@ -59,15 +60,17 @@ class ConversationHistory:
     """Maintains a rolling window of conversation turns per session."""
 
     def __init__(self, max_turns: int = 20) -> None:
-        self._turns: list[dict[str, str]] = []
+        self._turns: list[dict] = []
         self._max = max_turns
 
     def add_user(self, text: str) -> None:
         self._turns.append({"role": "user", "text": text})
         self._trim()
 
-    def add_assistant(self, text: str) -> None:
-        self._turns.append({"role": "assistant", "text": text})
+    def add_assistant(self, text: str, *, untrusted: bool = False) -> None:
+        """``untrusted``: the reply was built from untrusted external tool output, so it is
+        fenced as data whenever it is replayed to a model (``format`` / ``to_messages``)."""
+        self._turns.append({"role": "assistant", "text": text, "untrusted": untrusted})
         self._trim()
 
     def _trim(self) -> None:
@@ -80,12 +83,21 @@ class ConversationHistory:
         lines = ["[Conversation history]"]
         for t in self._turns:
             prefix = "User" if t["role"] == "user" else "Chief of Staff"
-            lines.append(f"{prefix}: {t['text'][:300]}")
+            text = t["text"][:300]
+            if t.get("untrusted"):
+                text = wrap_untrusted_history(text)
+            lines.append(f"{prefix}: {text}")
         return "\n".join(lines)
 
     def to_messages(self) -> list[dict[str, str]]:
         """Export turns as OpenAI-compatible message dicts."""
-        return [{"role": t["role"], "content": t["text"]} for t in self._turns]
+        return [
+            {
+                "role": t["role"],
+                "content": wrap_untrusted_history(t["text"]) if t.get("untrusted") else t["text"],
+            }
+            for t in self._turns
+        ]
 
     @property
     def is_empty(self) -> bool:
