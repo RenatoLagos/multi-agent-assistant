@@ -290,6 +290,7 @@ API_PORT=8000
 COS_API_KEY=...                  # bearer key for scripts
 AUTH_TAILSCALE_LOGINS=me@example.com   # comma-separated Tailscale logins
 AUTH_ALLOWED_ORIGINS=            # optional extra allowed Origins, comma-separated
+API_DOCS_ENABLED=false           # true serves /docs, /redoc, /openapi.json (CSP relaxed for cdn.jsdelivr.net on those paths only)
 LOG_LEVEL=INFO
 LOG_FORMAT=console
 ```
@@ -338,6 +339,17 @@ and the server logs an error at startup.
 
 `cos-capture` reads `COS_API_KEY` first, then that file, and sends the key via curl's stdin so it
 never shows up in `ps`.
+
+### Web UI hardening
+
+Every page loads `static/safe-dom.js` (`escHtml` / `escAttr` / `jsArg`) and escapes anything that
+comes from the server, the LLM, bank/email data or user input before it reaches `innerHTML`;
+chat messages are rendered with `textContent`. All responses carry a `Content-Security-Policy`
+(`apps/api/security_headers.py`): same-origin only, plus Google Fonts for the stylesheet/fonts and
+the request's own `ws(s)://` host for the chat socket. Known limitation: the pages still use
+inline `<script>` and inline handlers, so `script-src` allows `'unsafe-inline'`; escaping is the
+primary XSS defence and the CSP mainly blocks exfiltration to other hosts (`connect-src`,
+`img-src`, `form-action`) and framing.
 
 ### Trust boundary
 

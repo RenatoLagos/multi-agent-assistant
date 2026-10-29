@@ -114,6 +114,7 @@
         </div>
     </div>
 
+    <script src="/safe-dom.js"></script>
     <script>
         let backlogData = [];
 
@@ -133,21 +134,21 @@
         function renderPlan(items) {
             const el = document.getElementById('planItems');
             el.innerHTML = items.map(i => {
-                const time = i.time_start ? `<span class="item-time">${i.time_start}–${i.time_end || '?'}</span>` : '';
+                const time = i.time_start ? `<span class="item-time">${escHtml(i.time_start)}–${escHtml(i.time_end || '?')}</span>` : '';
                 const statusClass = i.status === 'done' ? 'done' : i.status === 'skipped' ? 'skipped' : '';
                 const checkMark = i.status === 'done' ? '✓' : '';
                 return `
-                    <div class="plan-item ${statusClass}" data-domain="${i.domain}" data-id="${i.id}" style="background: var(--surface-0); border: 1px solid var(--line-subtle); border-left: 3px solid var(--surface-3); border-radius: var(--r-md); padding: var(--sp-3) var(--sp-3); display: flex; align-items: center; gap: var(--sp-3); animation: m-fadeIn var(--dur-med) var(--ease-sharp);">
-                        <button class="check-btn" onclick="toggleItem('${i.id}', '${i.status}')" style="width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--surface-3); background: transparent; cursor: pointer; flex-shrink: 0; display: flex; align-items: center; justify-content: center; color: transparent; font-size: 12px; transition: all var(--dur-fast) var(--ease-sharp);">${checkMark}</button>
+                    <div class="plan-item ${statusClass}" data-domain="${escAttr(i.domain)}" data-id="${escAttr(i.id)}" style="background: var(--surface-0); border: 1px solid var(--line-subtle); border-left: 3px solid var(--surface-3); border-radius: var(--r-md); padding: var(--sp-3) var(--sp-3); display: flex; align-items: center; gap: var(--sp-3); animation: m-fadeIn var(--dur-med) var(--ease-sharp);">
+                        <button class="check-btn" onclick="toggleItem(${jsArg(i.id)}, ${jsArg(i.status)})" style="width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--surface-3); background: transparent; cursor: pointer; flex-shrink: 0; display: flex; align-items: center; justify-content: center; color: transparent; font-size: 12px; transition: all var(--dur-fast) var(--ease-sharp);">${checkMark}</button>
                         <div class="item-body" style="flex: 1; min-width: 0;">
                             <div class="item-title" style="font-family: var(--font-ui); font-size: 13px; font-weight: 500; color: var(--text-0);">${escHtml(i.title)}</div>
                             <div class="item-meta" style="font-family: var(--font-mono); font-size: 10px; color: var(--text-3); margin-top: 2px; display: flex; gap: var(--sp-2); align-items: center; text-transform: uppercase; letter-spacing: 0.04em;">
                                 ${time}
-                                <span class="domain-tag">${i.domain}</span>
-                                ${i.priority !== 'normal' ? `<span style="color:${i.priority === 'urgent' ? 'var(--accent-red)' : 'var(--accent-orange)'}">${i.priority}</span>` : ''}
+                                <span class="domain-tag">${escHtml(i.domain)}</span>
+                                ${i.priority !== 'normal' ? `<span style="color:${i.priority === 'urgent' ? 'var(--accent-red)' : 'var(--accent-orange)'}">${escHtml(i.priority)}</span>` : ''}
                             </div>
                         </div>
-                        ${i.status === 'pending' ? `<button class="skip-btn" onclick="skipItem('${i.id}')" style="background: none; border: none; font-family: var(--font-mono); font-size: 10px; color: var(--text-3); cursor: pointer; padding: var(--sp-1) var(--sp-2); text-transform: uppercase; letter-spacing: 0.06em; transition: color var(--dur-fast);">skip</button>` : ''}
+                        ${i.status === 'pending' ? `<button class="skip-btn" onclick="skipItem(${jsArg(i.id)})" style="background: none; border: none; font-family: var(--font-mono); font-size: 10px; color: var(--text-3); cursor: pointer; padding: var(--sp-1) var(--sp-2); text-transform: uppercase; letter-spacing: 0.06em; transition: color var(--dur-fast);">skip</button>` : ''}
                     </div>
                 `;
             }).join('');
@@ -165,11 +166,11 @@
             });
 
             // Domain stats
-            const domains = {};
+            const domains = Object.create(null);
             items.forEach(i => { domains[i.domain] = (domains[i.domain] || 0) + 1; });
             const statsEl = document.getElementById('domainStats');
             statsEl.innerHTML = Object.entries(domains).map(([d, c]) =>
-                `<span class="domain-chip m-badge" data-domain="${d}">${d}: ${c}</span>`
+                `<span class="domain-chip m-badge" data-domain="${escAttr(d)}">${escHtml(d)}: ${escHtml(c)}</span>`
             ).join('');
         }
 
@@ -205,12 +206,12 @@
 
         async function toggleItem(id, currentStatus) {
             if (currentStatus === 'done') return;
-            await fetch(`/api/planner/items/${id}/done`, { method: 'PATCH' });
+            await fetch(`/api/planner/items/${encodeURIComponent(id)}/done`, { method: 'PATCH' });
             await loadPlan();
         }
 
         async function skipItem(id) {
-            await fetch(`/api/planner/items/${id}/skip`, { method: 'PATCH' });
+            await fetch(`/api/planner/items/${encodeURIComponent(id)}/skip`, { method: 'PATCH' });
             await loadPlan();
         }
 
@@ -241,8 +242,8 @@
                 const meta = [time, dur, h.category].filter(Boolean).join(' · ');
                 return `<div class="habit-item" style="background: var(--surface-0); border: 1px solid var(--line-subtle); border-left: 2px solid var(--accent-green); border-radius: var(--r-md); padding: var(--sp-2) var(--sp-3); display: flex; align-items: center; gap: var(--sp-3); font-size: 13px;">
                     <span style="color: var(--text-1); flex: 1;">${escHtml(h.title)}</span>
-                    <span class="time" style="font-family: var(--font-mono); font-size: 10px; color: var(--text-3);">${meta}</span>
-                    <button class="del" onclick="deleteHabit('${h.id}')" style="background: none; border: none; color: var(--text-3); cursor: pointer; font-size: 12px; transition: color var(--dur-fast);">✕</button>
+                    <span class="time" style="font-family: var(--font-mono); font-size: 10px; color: var(--text-3);">${escHtml(meta)}</span>
+                    <button class="del" onclick="deleteHabit(${jsArg(h.id)})" style="background: none; border: none; color: var(--text-3); cursor: pointer; font-size: 12px; transition: color var(--dur-fast);">✕</button>
                 </div>`;
             }).join('');
         }
@@ -266,11 +267,10 @@
         });
 
         async function deleteHabit(id) {
-            await fetch(`/api/planner/habits/${id}`, { method: 'DELETE' });
+            await fetch(`/api/planner/habits/${encodeURIComponent(id)}`, { method: 'DELETE' });
             await loadHabits();
         }
 
-        function escHtml(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
 
         // --- To-Do ---
         let showDone = false;
@@ -313,7 +313,8 @@
                 main_project: 'var(--accent-lime)', secondary_project: 'var(--accent-cyan)',
                 personal: 'var(--accent-orange)', health: 'var(--accent-green)', learning: 'var(--accent-teal)',
             };
-            const borderColor = domainColors[t.domain] || 'var(--surface-3)';
+            const borderColor = Object.prototype.hasOwnProperty.call(domainColors, t.domain)
+                ? domainColors[t.domain] : 'var(--surface-3)';
             const opacity = isDone ? '0.35' : '1';
             const textDeco = isDone ? 'line-through' : 'none';
             const checkBg = isDone ? 'var(--accent-green)' : 'transparent';
@@ -329,15 +330,15 @@
                 : '';
 
             return `<div style="background:var(--surface-0);border:1px solid var(--line-subtle);border-left:3px solid ${borderColor};border-radius:var(--r-md);padding:var(--sp-2) var(--sp-3);display:flex;align-items:center;gap:var(--sp-3);opacity:${opacity};">
-                <button onclick="${isDone ? `reopenTodo('${t.id}')` : `completeTodo('${t.id}')`}" style="width:20px;height:20px;border-radius:50%;border:2px solid ${checkBorder};background:${checkBg};cursor:pointer;flex-shrink:0;display:flex;align-items:center;justify-content:center;color:${checkColor};font-size:10px;">${isDone ? '✓' : ''}</button>
+                <button onclick="${isDone ? `reopenTodo(${jsArg(t.id)})` : `completeTodo(${jsArg(t.id)})`}" style="width:20px;height:20px;border-radius:50%;border:2px solid ${checkBorder};background:${checkBg};cursor:pointer;flex-shrink:0;display:flex;align-items:center;justify-content:center;color:${checkColor};font-size:10px;">${isDone ? '✓' : ''}</button>
                 <div style="flex:1;min-width:0;">
                     <div style="font-family:var(--font-ui);font-size:13px;color:var(--text-0);text-decoration:${textDeco}">${escHtml(t.title)}</div>
                     <div style="font-family:var(--font-mono);font-size:9px;color:var(--text-3);margin-top:2px;display:flex;gap:var(--sp-2);align-items:center;text-transform:uppercase;letter-spacing:0.04em;">
-                        <span style="color:${borderColor}">${t.domain}</span>
+                        <span style="color:${borderColor}">${escHtml(t.domain)}</span>
                         ${priorityBadge}${dueBadge}
                     </div>
                 </div>
-                <button onclick="deleteTodo('${t.id}')" style="background:none;border:none;color:var(--text-3);cursor:pointer;font-size:12px;padding:var(--sp-1);">✕</button>
+                <button onclick="deleteTodo(${jsArg(t.id)})" style="background:none;border:none;color:var(--text-3);cursor:pointer;font-size:12px;padding:var(--sp-1);">✕</button>
             </div>`;
         }
 
@@ -360,17 +361,17 @@
         });
 
         async function completeTodo(id) {
-            await fetch(`/api/tasks/${id}/complete`, {method: 'PATCH'});
+            await fetch(`/api/tasks/${encodeURIComponent(id)}/complete`, {method: 'PATCH'});
             await loadTodos();
         }
 
         async function reopenTodo(id) {
-            await fetch(`/api/tasks/${id}/reopen`, {method: 'PATCH'});
+            await fetch(`/api/tasks/${encodeURIComponent(id)}/reopen`, {method: 'PATCH'});
             await loadTodos();
         }
 
         async function deleteTodo(id) {
-            await fetch(`/api/tasks/${id}`, {method: 'DELETE'});
+            await fetch(`/api/tasks/${encodeURIComponent(id)}`, {method: 'DELETE'});
             await loadTodos();
         }
 

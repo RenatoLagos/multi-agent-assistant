@@ -166,9 +166,9 @@
         <div class="m-modal" id="modalContent"></div>
     </div>
 
+    <script src="/safe-dom.js"></script>
     <script>
         let currentProjectId = null;
-        function escHtml(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
         const fmt = (n) => n != null ? n.toLocaleString('en', {minimumFractionDigits: 0, maximumFractionDigits: 2}) : '\u2014';
         function closeModal() { document.getElementById('modal').classList.remove('active'); }
         document.getElementById('modal').addEventListener('click', e => { if (e.target === e.currentTarget) closeModal(); });
@@ -184,17 +184,17 @@
             }
             const badgeMap = { active: 'm-badge-green', paused: 'm-badge-orange', completed: 'm-badge-teal', archived: 'm-badge-cyan' };
             el.innerHTML = projects.map(p => `
-                <div class="m-panel m-panel-accent-lime project-card" onclick="openProject('${p.id}')">
+                <div class="m-panel m-panel-accent-lime project-card" onclick="openProject(${jsArg(p.id)})">
                     <div class="top">
                         <span class="name">${escHtml(p.project_name)}</span>
-                        <span class="m-badge ${badgeMap[p.project_status] || ''}">${p.project_status}</span>
+                        <span class="m-badge ${escHtml(Object.prototype.hasOwnProperty.call(badgeMap, p.project_status) ? badgeMap[p.project_status] : '')}">${escHtml(p.project_status)}</span>
                     </div>
-                    ${p.summary ? `<div class="summary">${escHtml(p.summary).substring(0, 150)}</div>` : ''}
+                    ${p.summary ? `<div class="summary">${escHtml(String(p.summary ?? '').substring(0, 150))}</div>` : ''}
                     <div class="stats">
-                        <span>Tasks <span class="stat-num">${p.task_count}</span></span>
-                        <span>Expenses <span class="stat-num">$${fmt(p.expense_total)}</span></span>
-                        <button class="inline-action" onclick="event.stopPropagation();archiveProject('${p.id}')" style="margin-left:auto">Archive</button>
-                        <button class="inline-action danger" onclick="event.stopPropagation();deleteProject('${p.id}')">Delete</button>
+                        <span>Tasks <span class="stat-num">${escHtml(p.task_count)}</span></span>
+                        <span>Expenses <span class="stat-num">$${escHtml(fmt(p.expense_total))}</span></span>
+                        <button class="inline-action" onclick="event.stopPropagation();archiveProject(${jsArg(p.id)})" style="margin-left:auto">Archive</button>
+                        <button class="inline-action danger" onclick="event.stopPropagation();deleteProject(${jsArg(p.id)})">Delete</button>
                     </div>
                 </div>
             `).join('');
@@ -210,7 +210,7 @@
                     <div class="m-panel archived-card">
                         <div class="top">
                             <span class="name">${escHtml(p.project_name)}</span>
-                            <button class="inline-action" onclick="restoreProject('${p.id}')" style="color:var(--accent-teal)">Restore</button>
+                            <button class="inline-action" onclick="restoreProject(${jsArg(p.id)})" style="color:var(--accent-teal)">Restore</button>
                         </div>
                     </div>
                 `).join('');
@@ -220,18 +220,18 @@
         }
 
         async function archiveProject(id) {
-            await fetch(`/api/projects/${id}/status?status=archived`, { method: 'PATCH' });
+            await fetch(`/api/projects/${encodeURIComponent(id)}/status?status=archived`, { method: 'PATCH' });
             loadProjects();
         }
 
         async function restoreProject(id) {
-            await fetch(`/api/projects/${id}/status?status=active`, { method: 'PATCH' });
+            await fetch(`/api/projects/${encodeURIComponent(id)}/status?status=active`, { method: 'PATCH' });
             loadProjects();
         }
 
         async function deleteProject(id) {
             if (!confirm('Delete this project?')) return;
-            await fetch(`/api/projects/${id}/status?status=deleted`, { method: 'PATCH' });
+            await fetch(`/api/projects/${encodeURIComponent(id)}/status?status=deleted`, { method: 'PATCH' });
             loadProjects();
         }
 
@@ -247,7 +247,7 @@
         // --- Detail ---
         async function openProject(id) {
             currentProjectId = id;
-            const res = await fetch(`/api/projects/${id}`);
+            const res = await fetch(`/api/projects/${encodeURIComponent(id)}`);
             const data = await res.json();
 
             document.getElementById('listView').style.display = 'none';
@@ -261,7 +261,7 @@
         }
 
         async function loadFeatures(projectId) {
-            const res = await fetch(`/api/projects/${projectId}/features`);
+            const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/features`);
             const features = await res.json();
             const el = document.getElementById('featureList');
             if (!features.length) {
@@ -275,13 +275,13 @@
                     const opacity = isDone ? 'opacity:0.45;' : '';
                     const strike = isDone ? 'text-decoration:line-through;' : '';
                     return `<div class="m-panel feature-item" style="${opacity}display:flex;align-items:flex-start;gap:var(--sp-3)">
-                        <button class="m-check ${checked}" onclick="toggleFeatureDone('${f.id}')" style="margin-top:2px">${checkMark}</button>
+                        <button class="m-check ${checked}" onclick="toggleFeatureDone(${jsArg(f.id)})" style="margin-top:2px">${checkMark}</button>
                         <div style="flex:1;min-width:0">
                             <div class="feature-title" style="${strike}">${escHtml(f.title)}</div>
                             <div class="feature-body" style="${strike}">${escHtml(f.body)}</div>
-                            <div class="feature-meta">${f.note_type} &middot; ${date}</div>
+                            <div class="feature-meta">${escHtml(f.note_type)} &middot; ${escHtml(date)}</div>
                         </div>
-                        <button class="m-btn m-btn-sm m-btn-danger" onclick="deleteFeature('${f.id}')">✕</button>
+                        <button class="m-btn m-btn-sm m-btn-danger" onclick="deleteFeature(${jsArg(f.id)})">✕</button>
                     </div>`;
                 }).join('');
             }
@@ -289,13 +289,13 @@
         }
 
         async function toggleFeatureDone(noteId) {
-            await fetch('/api/projects/features/' + noteId + '/toggle-done', { method: 'PATCH' });
+            await fetch('/api/projects/features/' + encodeURIComponent(noteId) + '/toggle-done', { method: 'PATCH' });
             loadFeatures(currentProjectId);
         }
 
         async function deleteFeature(noteId) {
             if (!confirm('Delete this feature?')) return;
-            await fetch('/api/projects/features/' + noteId, { method: 'DELETE' });
+            await fetch('/api/projects/features/' + encodeURIComponent(noteId), { method: 'DELETE' });
             loadFeatures(currentProjectId);
         }
 
@@ -308,7 +308,7 @@
             const title = document.getElementById('fTitle').value;
             const body = document.getElementById('fBody').value;
             if (!title) return;
-            await fetch('/api/projects/' + currentProjectId + '/features?title=' + encodeURIComponent(title) + '&body=' + encodeURIComponent(body), { method: 'POST' });
+            await fetch('/api/projects/' + encodeURIComponent(currentProjectId) + '/features?title=' + encodeURIComponent(title) + '&body=' + encodeURIComponent(body), { method: 'POST' });
             closeModal();
             loadFeatures(currentProjectId);
         }
@@ -324,13 +324,13 @@
                 const color = pct && pct >= 100 ? 'var(--accent-green)' : pct && pct >= 50 ? 'var(--accent-orange)' : 'var(--accent-lime)';
                 return `<div class="metric-card">
                     <div class="metric-info">
-                        <div class="metric-name">${escHtml(m.metric_name)} ${m.unit ? '(' + m.unit + ')' : ''}</div>
-                        <div class="metric-value" style="color:${color}">${m.latest_value != null ? fmt(m.latest_value) : '\u2014'}</div>
-                        ${m.target_value ? `<div class="metric-target">Target: ${fmt(m.target_value)} ${pct ? '(' + pct + '%)' : ''}</div>` : ''}
+                        <div class="metric-name">${escHtml(m.metric_name)} ${m.unit ? '(' + escHtml(m.unit) + ')' : ''}</div>
+                        <div class="metric-value" style="color:${color}">${m.latest_value != null ? escHtml(fmt(m.latest_value)) : '\u2014'}</div>
+                        ${m.target_value ? `<div class="metric-target">Target: ${escHtml(fmt(m.target_value))} ${pct ? '(' + pct + '%)' : ''}</div>` : ''}
                     </div>
                     <div class="actions">
-                        <button class="m-btn m-btn-sm" onclick="addSnapshot('${m.id}')">+ Record</button>
-                        <button class="m-btn m-btn-sm" onclick="viewHistory('${m.id}', '${escHtml(m.metric_name)}')">History</button>
+                        <button class="m-btn m-btn-sm" onclick="addSnapshot(${jsArg(m.id)})">+ Record</button>
+                        <button class="m-btn m-btn-sm" onclick="viewHistory(${jsArg(m.id)}, ${jsArg(m.metric_name)})">History</button>
                     </div>
                 </div>`;
             }).join('');
@@ -354,7 +354,7 @@
         }
 
         async function saveMetric() {
-            await fetch(`/api/projects/${currentProjectId}/metrics`, {
+            await fetch(`/api/projects/${encodeURIComponent(currentProjectId)}/metrics`, {
                 method: 'POST', headers: {'Content-Type': 'application/json'},
                 body: JSON.stringify({
                     metric_name: document.getElementById('mName').value,
@@ -371,7 +371,7 @@
         async function addSnapshot(configId) {
             const val = prompt('Enter current value:');
             if (!val) return;
-            await fetch(`/api/projects/${currentProjectId}/metrics/${configId}/snapshot`, {
+            await fetch(`/api/projects/${encodeURIComponent(currentProjectId)}/metrics/${encodeURIComponent(configId)}/snapshot`, {
                 method: 'POST', headers: {'Content-Type': 'application/json'},
                 body: JSON.stringify({ value: parseFloat(val) }),
             });
@@ -379,7 +379,7 @@
         }
 
         async function viewHistory(configId, name) {
-            const res = await fetch(`/api/projects/${currentProjectId}/metrics/${configId}/history`);
+            const res = await fetch(`/api/projects/${encodeURIComponent(currentProjectId)}/metrics/${encodeURIComponent(configId)}/history`);
             const snaps = await res.json();
 
             let html = `<h2>${escHtml(name)} \u2014 History</h2>`;
@@ -389,8 +389,8 @@
                 html += snaps.map(s => {
                     const date = new Date(s.recorded_at).toLocaleDateString('en', {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'});
                     return `<div class="history-row">
-                        <span class="hist-value">${fmt(s.value)}</span>
-                        <span class="hist-date">${date}</span>
+                        <span class="hist-value">${escHtml(fmt(s.value))}</span>
+                        <span class="hist-date">${escHtml(date)}</span>
                     </div>`;
                 }).join('');
             }
@@ -415,7 +415,7 @@
             el.innerHTML = ideas.map(i => {
                 const date = new Date(i.created_at).toLocaleDateString('en', {month:'short', day:'numeric'});
                 const badge = i.verdict
-                    ? `<span class="m-badge ${verdictBadge[i.verdict] || ''}">${i.verdict}</span>`
+                    ? `<span class="m-badge ${escHtml(Object.prototype.hasOwnProperty.call(verdictBadge, i.verdict) ? verdictBadge[i.verdict] : '')}">${escHtml(i.verdict)}</span>`
                     : '<span class="m-badge">pending</span>';
 
                 const hasBody = i.body && i.body !== i.title && i.body.trim().length > 0;
@@ -425,15 +425,15 @@
                         <span class="name">${escHtml(i.title)}</span>
                         ${badge}
                     </div>
-                    ${hasBody ? `<div style="font-size:12px;color:var(--text-2);line-height:1.4;margin-bottom:var(--sp-1)">${escHtml(i.body).substring(0, 200)}</div>` : ''}
+                    ${hasBody ? `<div style="font-size:12px;color:var(--text-2);line-height:1.4;margin-bottom:var(--sp-1)">${escHtml(String(i.body ?? '').substring(0, 200))}</div>` : ''}
                     <div class="stats">
-                        <span>${date}</span>
-                        ${i.difficulty_score ? `<span>Diff <span class="stat-num" style="font-family:var(--font-display);font-weight:600;color:var(--text-1)">${i.difficulty_score}/10</span></span>` : ''}
-                        ${i.market_potential ? `<span>Market <span style="color:var(--text-1)">${i.market_potential}</span></span>` : ''}
+                        <span>${escHtml(date)}</span>
+                        ${i.difficulty_score ? `<span>Diff <span class="stat-num" style="font-family:var(--font-display);font-weight:600;color:var(--text-1)">${escHtml(i.difficulty_score)}/10</span></span>` : ''}
+                        ${i.market_potential ? `<span>Market <span style="color:var(--text-1)">${escHtml(i.market_potential)}</span></span>` : ''}
                         ${!i.verdict
-                            ? `<button class="inline-action" onclick="event.stopPropagation();evaluateIdea('${i.id}', this)" style="margin-left:auto">Evaluate</button>`
-                            : `<button class="inline-action" onclick="event.stopPropagation();viewEvaluation('${i.id}', '${escHtml(i.title)}')" style="margin-left:auto">Details</button>`}
-                        <button class="inline-action danger" onclick="event.stopPropagation();deleteIdea('${i.id}')">Delete</button>
+                            ? `<button class="inline-action" onclick="event.stopPropagation();evaluateIdea(${jsArg(i.id)}, this)" style="margin-left:auto">Evaluate</button>`
+                            : `<button class="inline-action" onclick="event.stopPropagation();viewEvaluation(${jsArg(i.id)}, ${jsArg(i.title)})" style="margin-left:auto">Details</button>`}
+                        <button class="inline-action danger" onclick="event.stopPropagation();deleteIdea(${jsArg(i.id)})">Delete</button>
                     </div>
                 </div>`;
             }).join('');
@@ -460,7 +460,7 @@
             btn.disabled = true;
             btn.textContent = 'Evaluating…';
             try {
-                const res = await fetch(`/api/ideas/${noteId}/evaluate`, {method: 'POST'});
+                const res = await fetch(`/api/ideas/${encodeURIComponent(noteId)}/evaluate`, {method: 'POST'});
                 const data = await res.json();
                 if (data.error) {
                     alert('Error: ' + data.error);
@@ -476,7 +476,7 @@
         }
 
         async function viewEvaluation(noteId, title) {
-            const res = await fetch(`/api/ideas/${noteId}/evaluation`);
+            const res = await fetch(`/api/ideas/${encodeURIComponent(noteId)}/evaluation`);
             const ev = await res.json();
             if (!ev || !ev.id) {
                 alert('No evaluation found');
@@ -489,11 +489,11 @@
             document.getElementById('modalContent').innerHTML = `
                 <h2>${escHtml(title)}</h2>
                 <div style="display:flex;gap:var(--sp-4);flex-wrap:wrap;margin:var(--sp-3) 0;font-family:var(--font-mono);font-size:11px;text-transform:uppercase;letter-spacing:0.04em;">
-                    <span>Verdict: <strong class="${verdictClass}">${ev.verdict}</strong></span>
-                    ${ev.difficulty_score ? `<span>Difficulty: ${ev.difficulty_score}/10</span>` : ''}
-                    ${ev.market_potential ? `<span>Market: ${ev.market_potential}</span>` : ''}
-                    ${ev.competition_level ? `<span>Competition: ${ev.competition_level}</span>` : ''}
-                    ${ev.time_to_mvp ? `<span>MVP: ${ev.time_to_mvp}</span>` : ''}
+                    <span>Verdict: <strong class="${escHtml(verdictClass)}">${escHtml(ev.verdict)}</strong></span>
+                    ${ev.difficulty_score ? `<span>Difficulty: ${escHtml(ev.difficulty_score)}/10</span>` : ''}
+                    ${ev.market_potential ? `<span>Market: ${escHtml(ev.market_potential)}</span>` : ''}
+                    ${ev.competition_level ? `<span>Competition: ${escHtml(ev.competition_level)}</span>` : ''}
+                    ${ev.time_to_mvp ? `<span>MVP: ${escHtml(ev.time_to_mvp)}</span>` : ''}
                 </div>
                 ${ev.target_audience ? `<div style="font-size:12px;color:var(--text-2);margin-bottom:var(--sp-2)"><strong>Target:</strong> ${escHtml(ev.target_audience)}</div>` : ''}
                 ${ev.estimated_revenue ? `<div style="font-size:12px;color:var(--text-2);margin-bottom:var(--sp-2)"><strong>Revenue est.:</strong> ${escHtml(ev.estimated_revenue)}</div>` : ''}
@@ -507,7 +507,7 @@
 
         async function deleteIdea(noteId) {
             if (!confirm('Delete this idea?')) return;
-            await fetch(`/api/ideas/${noteId}`, {method: 'DELETE'});
+            await fetch(`/api/ideas/${encodeURIComponent(noteId)}`, {method: 'DELETE'});
             await loadIdeas();
         }
 

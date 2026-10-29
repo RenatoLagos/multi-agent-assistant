@@ -23,6 +23,7 @@ from chief_of_staff.apps.api.routes.planner import router as planner_router
 from chief_of_staff.apps.api.routes.projects import router as projects_router
 from chief_of_staff.apps.api.routes.reviews import router as reviews_router
 from chief_of_staff.apps.api.routes.tasks import router as tasks_router
+from chief_of_staff.apps.api.security_headers import DOCS_PATHS, SecurityHeadersMiddleware
 from chief_of_staff.apps.container import build_container
 from chief_of_staff.settings import MIN_API_KEY_LENGTH, Settings
 
@@ -140,6 +141,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         title="Chief of Staff",
         version="0.1.0",
         lifespan=lifespan,
+        docs_url="/docs" if settings.api_docs_enabled else None,
+        redoc_url="/redoc" if settings.api_docs_enabled else None,
+        openapi_url="/openapi.json" if settings.api_docs_enabled else None,
     )
     app.include_router(health_router)
     app.include_router(chat_router)
@@ -163,6 +167,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         api_key=settings.api_key.get_secret_value() if settings.api_key else None,
         tailscale_logins=settings.auth_tailscale_logins,
         allowed_origins=settings.auth_allowed_origins,
+    )
+    # Outermost of all: even 401/403 answers and static files get the security headers.
+    app.add_middleware(
+        SecurityHeadersMiddleware,
+        docs_paths=DOCS_PATHS if settings.api_docs_enabled else frozenset(),
     )
     _log_auth_mode(settings)
     return app

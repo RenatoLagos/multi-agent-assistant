@@ -80,8 +80,8 @@
         <div id="workoutList"></div>
     </div>
 
+    <script src="/safe-dom.js"></script>
     <script>
-        function escHtml(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
 
         async function loadAll() {
             const res = await fetch('/api/fitness/overview');
@@ -89,9 +89,9 @@
 
             // Overview
             document.getElementById('overview').innerHTML = `
-                <div class="m-stat"><div class="m-stat-value m-green">${d.workouts_this_week}</div><div class="m-stat-label">Workouts / Week</div></div>
-                <div class="m-stat"><div class="m-stat-value m-teal">${d.workouts_this_month}</div><div class="m-stat-label">Workouts / Month</div></div>
-                <div class="m-stat"><div class="m-stat-value m-cyan">${d.total_duration_week}</div><div class="m-stat-label">Minutes / Week</div></div>
+                <div class="m-stat"><div class="m-stat-value m-green">${escHtml(d.workouts_this_week)}</div><div class="m-stat-label">Workouts / Week</div></div>
+                <div class="m-stat"><div class="m-stat-value m-teal">${escHtml(d.workouts_this_month)}</div><div class="m-stat-label">Workouts / Month</div></div>
+                <div class="m-stat"><div class="m-stat-value m-cyan">${escHtml(d.total_duration_week)}</div><div class="m-stat-label">Minutes / Week</div></div>
             `;
 
             // Health metrics
@@ -103,9 +103,9 @@
                     const date = new Date(m.recorded_at).toLocaleDateString('en', {month:'short', day:'numeric'});
                     const units = { weight: 'kg', sleep_hours: 'hrs', energy_level: '/10', resting_hr: 'bpm', body_fat: '%' };
                     return `<div class="m-panel fit-metric" style="margin-bottom:var(--sp-2)">
-                        <span class="m-mono" style="font-size:11px;color:var(--text-2);text-transform:uppercase">${m.metric_type.replace('_', ' ')}</span>
-                        <span class="m-stat-value" style="font-size:18px">${m.value}${units[m.metric_type] || ''}</span>
-                        <span class="m-mono m-dim" style="font-size:10px">${date}</span>
+                        <span class="m-mono" style="font-size:11px;color:var(--text-2);text-transform:uppercase">${escHtml(m.metric_type.replace('_', ' '))}</span>
+                        <span class="m-stat-value" style="font-size:18px">${escHtml(m.value)}${escHtml(Object.prototype.hasOwnProperty.call(units, m.metric_type) ? units[m.metric_type] : '')}</span>
+                        <span class="m-mono m-dim" style="font-size:10px">${escHtml(date)}</span>
                     </div>`;
                 }).join('');
             }
@@ -121,9 +121,9 @@
                     const date = new Date(w.created_at).toLocaleDateString('en', {month:'short', day:'numeric'});
                     const stats = [w.duration_minutes ? w.duration_minutes + ' min' : '', w.distance_km ? w.distance_km + ' km' : ''].filter(Boolean).join(' · ');
                     return `<div class="m-panel fit-workout" style="margin-bottom:var(--sp-2)">
-                        <div class="fit-top"><span style="font-size:13px;font-weight:600">${escHtml(w.activity)}</span><span style="display:flex;align-items:center;gap:var(--sp-2)"><span class="m-mono m-dim" style="font-size:10px">${date}</span><button onclick="toggleSets('${w.id}')" style="background:none;border:none;color:var(--accent-teal);cursor:pointer;font-family:var(--font-mono);font-size:10px;padding:0">SETS</button><button onclick="deleteWorkout('${w.id}')" style="background:none;border:none;color:var(--text-3);cursor:pointer;font-size:12px;padding:0">✕</button></span></div>
-                        ${stats ? `<div class="m-mono" style="font-size:11px;color:var(--text-2);margin-top:2px">${stats}</div>` : ''}
-                        <div id="sets-${w.id}" style="display:none;margin-top:var(--sp-2)"></div>
+                        <div class="fit-top"><span style="font-size:13px;font-weight:600">${escHtml(w.activity)}</span><span style="display:flex;align-items:center;gap:var(--sp-2)"><span class="m-mono m-dim" style="font-size:10px">${escHtml(date)}</span><button onclick="toggleSets(${jsArg(w.id)})" style="background:none;border:none;color:var(--accent-teal);cursor:pointer;font-family:var(--font-mono);font-size:10px;padding:0">SETS</button><button onclick="deleteWorkout(${jsArg(w.id)})" style="background:none;border:none;color:var(--text-3);cursor:pointer;font-size:12px;padding:0">✕</button></span></div>
+                        ${stats ? `<div class="m-mono" style="font-size:11px;color:var(--text-2);margin-top:2px">${escHtml(stats)}</div>` : ''}
+                        <div id="sets-${escHtml(w.id)}" style="display:none;margin-top:var(--sp-2)"></div>
                     </div>`;
                 }).join('');
             }
@@ -144,7 +144,7 @@
             const todayName = allDays[todayIdx === 0 ? 6 : todayIdx - 1];
 
             // Build a map: day → session
-            const dayMap = {};
+            const dayMap = Object.create(null);
             for (const p of plan) {
                 for (const d of p.day_labels) {
                     dayMap[d] = p;
@@ -160,7 +160,7 @@
 
                 if (!session) {
                     return `<div style="background:${bg};border:1px solid ${borderColor};border-radius:var(--r-md);padding:var(--sp-2) var(--sp-3);margin-bottom:var(--sp-1);display:flex;align-items:center;opacity:0.5">
-                        <span style="font-family:var(--font-mono);font-size:11px;color:var(--text-3);min-width:32px">${day}</span>
+                        <span style="font-family:var(--font-mono);font-size:11px;color:var(--text-3);min-width:32px">${escHtml(day)}</span>
                         <span style="font-size:12px;color:var(--text-3);margin-left:var(--sp-2)">Rest</span>${todayBadge}
                     </div>`;
                 }
@@ -171,10 +171,10 @@
                 const opacity = session.done_this_week ? 'opacity:0.5;' : '';
 
                 return `<div style="background:${bg};border:1px solid ${borderColor};${isToday ? 'border-left:3px solid var(--accent-lime);' : ''}border-radius:var(--r-md);padding:var(--sp-2) var(--sp-3);margin-bottom:var(--sp-1);display:flex;align-items:center;gap:var(--sp-3);${opacity}">
-                    <button onclick="completeTraining('${session.id}')" style="width:20px;height:20px;border-radius:50%;border:2px solid ${checkColor};background:${checkBg};cursor:pointer;flex-shrink:0;display:flex;align-items:center;justify-content:center;color:var(--bg-0);font-size:10px">${checkMark}</button>
-                    <span style="font-family:var(--font-mono);font-size:11px;color:var(--text-3);min-width:32px">${day}</span>
+                    <button onclick="completeTraining(${jsArg(session.id)})" style="width:20px;height:20px;border-radius:50%;border:2px solid ${checkColor};background:${checkBg};cursor:pointer;flex-shrink:0;display:flex;align-items:center;justify-content:center;color:var(--bg-0);font-size:10px">${checkMark}</button>
+                    <span style="font-family:var(--font-mono);font-size:11px;color:var(--text-3);min-width:32px">${escHtml(day)}</span>
                     <span style="font-size:13px;color:var(--text-0);flex:1">${escHtml(session.title)}</span>
-                    <span style="font-family:var(--font-mono);font-size:10px;color:var(--text-3)">${session.preferred_time} · ${session.duration_minutes}min</span>
+                    <span style="font-family:var(--font-mono);font-size:10px;color:var(--text-3)">${escHtml(session.preferred_time)} · ${escHtml(session.duration_minutes)}min</span>
                     ${todayBadge}
                 </div>`;
             }).join('');
@@ -188,7 +188,7 @@
 
             if (data.rest_day) {
                 el.innerHTML = `<div class="m-panel" style="border-left:2px solid var(--text-3);text-align:center;padding:var(--sp-4)">
-                    <div style="font-size:14px;color:var(--text-2)">${data.message}</div>
+                    <div style="font-size:14px;color:var(--text-2)">${escHtml(data.message)}</div>
                 </div>`;
                 el.style.display = '';
                 btn.style.display = 'none';
@@ -204,10 +204,10 @@
 
             for (const ex of data.exercises) {
                 const weightBadge = ex.suggested_weight_kg
-                    ? `<span style="font-family:var(--font-display);font-weight:700;color:var(--accent-lime)">${ex.suggested_weight_kg}kg</span>`
+                    ? `<span style="font-family:var(--font-display);font-weight:700;color:var(--accent-lime)">${escHtml(ex.suggested_weight_kg)}kg</span>`
                     : '<span style="color:var(--text-3)">—</span>';
                 const lastInfo = ex.last_weight_kg
-                    ? `<span style="font-family:var(--font-mono);font-size:9px;color:var(--text-3)">last: ${ex.last_weight_kg}kg × ${ex.last_avg_reps}</span>`
+                    ? `<span style="font-family:var(--font-mono);font-size:9px;color:var(--text-3)">last: ${escHtml(ex.last_weight_kg)}kg × ${escHtml(ex.last_avg_reps)}</span>`
                     : '';
 
                 html += `<div class="m-panel" style="margin-bottom:var(--sp-2);border-left:2px solid var(--accent-green)">
@@ -216,7 +216,7 @@
                         ${weightBadge}
                     </div>
                     <div style="display:flex;justify-content:space-between;align-items:baseline;margin-top:2px">
-                        <span style="font-family:var(--font-mono);font-size:11px;color:var(--text-2)">${ex.sets} × ${ex.rep_range} · ${ex.rest_seconds}s rest</span>
+                        <span style="font-family:var(--font-mono);font-size:11px;color:var(--text-2)">${escHtml(ex.sets)} × ${escHtml(ex.rep_range)} · ${escHtml(ex.rest_seconds)}s rest</span>
                         ${lastInfo}
                     </div>
                     <div style="font-family:var(--font-mono);font-size:10px;color:var(--accent-orange);margin-top:2px">${escHtml(ex.suggestion)}</div>
@@ -236,7 +236,7 @@
         }
 
         async function completeTraining(habitId) {
-            await fetch(`/api/fitness/habits/${habitId}/complete`, { method: 'POST' });
+            await fetch(`/api/fitness/habits/${encodeURIComponent(habitId)}/complete`, { method: 'POST' });
             loadTrainingPlan();
         }
 
@@ -257,13 +257,13 @@
                 const pct = Math.round((g.sets / maxSets) * 100);
                 return `<div style="margin-bottom:var(--sp-2)">
                     <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:2px">
-                        <span style="color:${g.color};font-weight:600;text-transform:uppercase">${g.muscle_group}</span>
-                        <span class="m-mono" style="font-size:10px;color:var(--text-3)">${g.sets} sets · ${g.volume_kg}kg</span>
+                        <span style="color:${escHtml(cssColor(g.color))};font-weight:600;text-transform:uppercase">${escHtml(g.muscle_group)}</span>
+                        <span class="m-mono" style="font-size:10px;color:var(--text-3)">${escHtml(g.sets)} sets · ${escHtml(g.volume_kg)}kg</span>
                     </div>
                     <div style="background:var(--surface-0);border-radius:var(--r-sm);height:8px;overflow:hidden">
-                        <div style="background:${g.color};width:${pct}%;height:100%;border-radius:var(--r-sm);transition:width 0.3s"></div>
+                        <div style="background:${escHtml(cssColor(g.color))};width:${escHtml(pct)}%;height:100%;border-radius:var(--r-sm);transition:width 0.3s"></div>
                     </div>
-                    <div style="font-family:var(--font-mono);font-size:9px;color:var(--text-3);margin-top:1px">${g.exercises.join(' · ')}</div>
+                    <div style="font-family:var(--font-mono);font-size:9px;color:var(--text-3);margin-top:1px">${escHtml(g.exercises.join(' · '))}</div>
                 </div>`;
             }).join('');
         }
@@ -279,15 +279,15 @@
             }
             el.innerHTML = exercises.map(e => {
                 const orm = e.estimated_1rm ? `est 1RM: ${e.estimated_1rm}kg` : '';
-                return `<div class="m-panel" style="margin-bottom:var(--sp-2);border-left:2px solid var(--accent-orange);cursor:pointer" onclick="showExerciseHistory('${encodeURIComponent(e.exercise_name)}')">
+                return `<div class="m-panel" style="margin-bottom:var(--sp-2);border-left:2px solid var(--accent-orange);cursor:pointer" onclick="showExerciseHistory(${jsArg(encodeURIComponent(e.exercise_name))})">
                     <div style="display:flex;justify-content:space-between;align-items:baseline">
                         <span style="font-size:13px;font-weight:600">${escHtml(e.exercise_name)}</span>
-                        <span style="font-family:var(--font-mono);font-size:10px;color:var(--text-3)">${e.total_sets} sets</span>
+                        <span style="font-family:var(--font-mono);font-size:10px;color:var(--text-3)">${escHtml(e.total_sets)} sets</span>
                     </div>
                     <div style="font-family:var(--font-mono);font-size:11px;color:var(--text-2);margin-top:2px;display:flex;gap:var(--sp-3)">
-                        <span>Max: <strong style="color:var(--accent-lime)">${e.max_weight_kg}kg</strong></span>
-                        <span>Reps: <strong style="color:var(--accent-cyan)">${e.max_reps}</strong></span>
-                        ${orm ? `<span style="color:var(--accent-orange)">${orm}</span>` : ''}
+                        <span>Max: <strong style="color:var(--accent-lime)">${escHtml(e.max_weight_kg)}kg</strong></span>
+                        <span>Reps: <strong style="color:var(--accent-cyan)">${escHtml(e.max_reps)}</strong></span>
+                        ${orm ? `<span style="color:var(--accent-orange)">${escHtml(orm)}</span>` : ''}
                     </div>
                 </div>`;
             }).join('');
@@ -303,20 +303,20 @@
             // PRs
             const pr = data.prs;
             html += `<div style="display:flex;gap:var(--sp-4);margin-bottom:var(--sp-3);font-family:var(--font-mono);font-size:11px">
-                <span>Max weight: <strong style="color:var(--accent-lime)">${pr.max_weight_kg}kg</strong></span>
-                <span>Max reps: <strong style="color:var(--accent-cyan)">${pr.max_reps}</strong></span>
-                ${pr.estimated_1rm ? `<span>Est 1RM: <strong style="color:var(--accent-orange)">${pr.estimated_1rm}kg</strong></span>` : ''}
-                ${pr.max_session_volume ? `<span>Best vol: <strong>${pr.max_session_volume}kg</strong></span>` : ''}
+                <span>Max weight: <strong style="color:var(--accent-lime)">${escHtml(pr.max_weight_kg)}kg</strong></span>
+                <span>Max reps: <strong style="color:var(--accent-cyan)">${escHtml(pr.max_reps)}</strong></span>
+                ${pr.estimated_1rm ? `<span>Est 1RM: <strong style="color:var(--accent-orange)">${escHtml(pr.estimated_1rm)}kg</strong></span>` : ''}
+                ${pr.max_session_volume ? `<span>Best vol: <strong>${escHtml(pr.max_session_volume)}kg</strong></span>` : ''}
             </div>`;
             // Sessions (Last Time)
             for (const sess of data.sessions) {
                 html += `<div class="m-panel" style="margin-bottom:var(--sp-2);border-left:2px solid var(--accent-teal)">
                     <div style="display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:10px;color:var(--text-3);margin-bottom:var(--sp-1)">
-                        <span>${sess.date}</span><span>vol: ${sess.volume}kg</span>
+                        <span>${escHtml(sess.date)}</span><span>vol: ${escHtml(sess.volume)}kg</span>
                     </div>`;
                 for (const s of sess.sets) {
                     const w = s.weight_kg ? `${s.weight_kg}kg` : 'BW';
-                    html += `<div style="font-family:var(--font-mono);font-size:11px;color:var(--text-2)">  #${s.set_number}: ${s.reps} × ${w}${s.notes ? ' <span style=\"color:var(--text-3)\">' + escHtml(s.notes) + '</span>' : ''}</div>`;
+                    html += `<div style="font-family:var(--font-mono);font-size:11px;color:var(--text-2)">  #${escHtml(s.set_number)}: ${escHtml(s.reps)} × ${escHtml(w)}${s.notes ? ' <span style=\"color:var(--text-3)\">' + escHtml(s.notes) + '</span>' : ''}</div>`;
                 }
                 html += '</div>';
             }
@@ -332,7 +332,7 @@
             }
             el.innerHTML = '<div class="m-mono" style="font-size:10px;color:var(--text-3)">Loading...</div>';
             el.style.display = '';
-            const res = await fetch(`/api/fitness/workouts/${workoutId}/sets`);
+            const res = await fetch(`/api/fitness/workouts/${encodeURIComponent(workoutId)}/sets`);
             const sets = await res.json();
             if (!sets.length) {
                 el.innerHTML = '<div class="m-mono" style="font-size:10px;color:var(--text-3)">No structured sets</div>';
@@ -348,14 +348,14 @@
                 const weight = s.weight_kg ? `${s.weight_kg}kg` : 'BW';
                 const reps = s.reps ? `${s.reps}` : '-';
                 const note = s.notes ? ` <span style="color:var(--text-3)">${escHtml(s.notes)}</span>` : '';
-                html += `<div style="font-family:var(--font-mono);font-size:11px;color:var(--text-2);padding:1px 0">  ${s.set_number}. ${reps} × ${weight}${note}</div>`;
+                html += `<div style="font-family:var(--font-mono);font-size:11px;color:var(--text-2);padding:1px 0">  ${escHtml(s.set_number)}. ${escHtml(reps)} × ${escHtml(weight)}${note}</div>`;
             }
             el.innerHTML = html;
         }
 
         async function deleteWorkout(id) {
             if (!confirm('Delete this workout?')) return;
-            await fetch(`/api/fitness/workouts/${id}`, { method: 'DELETE' });
+            await fetch(`/api/fitness/workouts/${encodeURIComponent(id)}`, { method: 'DELETE' });
             loadAll();
         }
 

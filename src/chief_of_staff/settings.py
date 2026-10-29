@@ -42,6 +42,10 @@ class Settings(BaseSettings):
     # disabled; database_url is never used as a fallback.
     finance_query_database_url: SecretStr | None = None
 
+    # Interactive API docs (/docs, /redoc, /openapi.json). Off by default: Swagger UI/ReDoc load
+    # assets from cdn.jsdelivr.net, so enabling them relaxes the CSP on exactly those paths.
+    api_docs_enabled: bool = False
+
     # Evaluator
     evaluator_model: str = "gpt-5.4"
 

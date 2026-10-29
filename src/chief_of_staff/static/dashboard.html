@@ -130,10 +130,10 @@
         </div>
     </div>
 
+    <script src="/safe-dom.js"></script>
     <script>
         let currentFilter = 'all';
 
-        function escHtml(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
         const fmt = (n) => n != null ? n.toLocaleString('en', {minimumFractionDigits:0, maximumFractionDigits:2}) : '—';
         function closeModal() { document.getElementById('modal').classList.remove('active'); }
         document.getElementById('modal').addEventListener('click', e => { if (e.target === e.currentTarget) closeModal(); });
@@ -170,8 +170,8 @@
                 el.innerHTML = events.map(ev => {
                     const time = ev.all_day ? 'ALL DAY' : new Date(ev.start).toLocaleTimeString('en', {hour:'2-digit', minute:'2-digit', hour12:false}) + '–' + new Date(ev.end).toLocaleTimeString('en', {hour:'2-digit', minute:'2-digit', hour12:false});
                     return `<div style="display:flex;gap:var(--sp-2);align-items:baseline;padding:var(--sp-1) 0;border-bottom:1px solid var(--line-subtle)">
-                        <span style="font-family:var(--font-mono);font-size:10px;color:var(--accent-lime);min-width:80px">${time}</span>
-                        <span style="color:var(--text-1)">${ev.summary}</span>
+                        <span style="font-family:var(--font-mono);font-size:10px;color:var(--accent-lime);min-width:80px">${escHtml(time)}</span>
+                        <span style="color:var(--text-1)">${escHtml(ev.summary)}</span>
                     </div>`;
                 }).join('');
             } catch (e) {
@@ -199,7 +199,7 @@
             else {
                 tEl.innerHTML = tasks.slice(0, 5).map(t => {
                     const due = t.due_at ? new Date(t.due_at).toLocaleDateString('en',{month:'short',day:'numeric'}) : '';
-                    return '<div class="m-widget-item"><span class="m-widget-item-title">' + escHtml(t.title) + '</span><span class="m-widget-item-meta">' + due + '</span></div>';
+                    return '<div class="m-widget-item"><span class="m-widget-item-title">' + escHtml(t.title) + '</span><span class="m-widget-item-meta">' + escHtml(due) + '</span></div>';
                 }).join('') + (tasks.length > 5 ? '<div style="font-family:var(--font-mono);font-size:10px;color:var(--text-3);padding-top:var(--sp-2)">+' + (tasks.length-5) + ' MORE</div>' : '');
             }
 
@@ -210,23 +210,23 @@
             else {
                 hEl.innerHTML = fitness.habits.map(h => {
                     const done = h.last_completed && new Date(h.last_completed).toDateString() === today;
-                    return '<div class="m-widget-item ' + (done?'done':'') + '"><span class="m-widget-item-title">' + escHtml(h.title) + '</span><span class="m-badge ' + (h.current_streak>0?'m-badge-green':'') + '">' + h.current_streak + 'd</span></div>';
+                    return '<div class="m-widget-item ' + (done?'done':'') + '"><span class="m-widget-item-title">' + escHtml(h.title) + '</span><span class="m-badge ' + (h.current_streak>0?'m-badge-green':'') + '">' + escHtml(h.current_streak) + 'd</span></div>';
                 }).join('');
             }
 
             // Expenses widget
             const eEl = document.getElementById('wExpenses');
-            eEl.innerHTML = '<div class="m-widget-big m-red">$' + fmt(expenses.total) + '</div><div class="m-widget-sublabel">' + expenses.count + ' TRANSACTIONS</div>';
+            eEl.innerHTML = '<div class="m-widget-big m-red">$' + escHtml(fmt(expenses.total)) + '</div><div class="m-widget-sublabel">' + escHtml(expenses.count) + ' TRANSACTIONS</div>';
             const sorted = Object.entries(expenses.by_category || {}).sort((a,b) => b[1]-a[1]).slice(0,4);
             const maxE = sorted.length ? sorted[0][1] : 1;
             eEl.innerHTML += '<div style="margin-top:var(--sp-3)">' + sorted.map(([cat,amt]) => {
-                const pct = (amt/maxE*100).toFixed(0);
-                return '<div class="m-widget-bar"><span class="m-widget-bar-label">' + cat + '</span><div class="m-widget-bar-track"><div class="m-widget-bar-fill" style="width:'+pct+'%;background:var(--accent-red)"></div></div><span class="m-widget-bar-val">$'+fmt(amt)+'</span></div>';
+                const pct = (Number(amt)/Number(maxE)*100).toFixed(0);
+                return '<div class="m-widget-bar"><span class="m-widget-bar-label">' + escHtml(cat) + '</span><div class="m-widget-bar-track"><div class="m-widget-bar-fill" style="width:'+pct+'%;background:var(--accent-red)"></div></div><span class="m-widget-bar-val">$'+escHtml(fmt(amt))+'</span></div>';
             }).join('') + '</div>';
 
             // Fitness widget
             const fEl = document.getElementById('wFitness');
-            fEl.innerHTML = '<div style="display:flex;gap:var(--sp-4)"><div><div class="m-widget-big m-teal">' + fitness.workouts_this_week + '</div><div class="m-widget-sublabel">WORKOUTS / WEEK</div></div><div><div class="m-widget-big m-green">' + fitness.total_duration_week + '</div><div class="m-widget-sublabel">MINUTES</div></div></div>';
+            fEl.innerHTML = '<div style="display:flex;gap:var(--sp-4)"><div><div class="m-widget-big m-teal">' + escHtml(fitness.workouts_this_week) + '</div><div class="m-widget-sublabel">WORKOUTS / WEEK</div></div><div><div class="m-widget-big m-green">' + escHtml(fitness.total_duration_week) + '</div><div class="m-widget-sublabel">MINUTES</div></div></div>';
 
             // Projects widget
             const pEl = document.getElementById('wProjects');
@@ -250,7 +250,7 @@
         async function loadNotes(type) {
             const notesEl = document.getElementById('notes');
             notesEl.innerHTML = '<div class="m-loading">SCANNING</div>';
-            const url = type && type !== 'all' ? '/api/notes?note_type=' + type : '/api/notes';
+            const url = type && type !== 'all' ? '/api/notes?note_type=' + encodeURIComponent(type) : '/api/notes';
             const res = await fetch(url);
             const data = await res.json();
             if (!data.notes || !data.notes.length) {
@@ -261,18 +261,18 @@
                 const date = new Date(n.created_at).toLocaleDateString('en',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
                 const body = n.body !== n.title ? n.body : '';
                 const typeColors = {task:'orange',idea:'magenta',project:'cyan',expense:'red',workout:'green',journal:'teal',reminder:'orange',reference:'lime',uncategorized:''};
-                const c = typeColors[n.note_type] || '';
+                const c = Object.prototype.hasOwnProperty.call(typeColors, n.note_type) ? typeColors[n.note_type] : '';
                 return '<div class="m-panel m-panel-accent-' + c + '" style="margin-bottom:var(--sp-2);animation:m-fadeIn var(--dur-med) var(--ease-sharp)">' +
                     '<div style="display:flex;align-items:center;gap:var(--sp-2);margin-bottom:var(--sp-1)">' +
-                        '<span class="m-badge m-badge-' + c + '">' + n.note_type + '</span>' +
-                        '<span class="m-mono" style="font-size:10px;color:var(--text-3);margin-left:auto">' + date + '</span>' +
+                        '<span class="m-badge m-badge-' + c + '">' + escHtml(n.note_type) + '</span>' +
+                        '<span class="m-mono" style="font-size:10px;color:var(--text-3);margin-left:auto">' + escHtml(date) + '</span>' +
                     '</div>' +
                     '<div style="font-size:13px;font-weight:500">' + escHtml(n.title) + '</div>' +
                     (body ? '<div style="font-size:12px;color:var(--text-2);margin-top:var(--sp-1);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden">' + escHtml(body) + '</div>' : '') +
                     '<div style="display:flex;gap:var(--sp-2);margin-top:var(--sp-2)">' +
-                        (n.note_type === 'idea' ? '<button class="m-btn m-btn-sm" onclick="evaluateIdea(\'' + n.id + '\',this)" style="color:var(--accent-magenta)">EVALUATE</button><button class="m-btn m-btn-sm" onclick="promoteToProject(\'' + n.id + '\')" style="color:var(--accent-green)">→ PROJECT</button>' : '') +
-                        '<button class="m-btn m-btn-sm" onclick="archiveNote(\'' + n.id + '\',this)">ARCHIVE</button>' +
-                        '<button class="m-btn m-btn-sm m-btn-danger" onclick="deleteNote(\'' + n.id + '\',this)">DELETE</button>' +
+                        (n.note_type === 'idea' ? '<button class="m-btn m-btn-sm" onclick="evaluateIdea(' + jsArg(n.id) + ',this)" style="color:var(--accent-magenta)">EVALUATE</button><button class="m-btn m-btn-sm" onclick="promoteToProject(' + jsArg(n.id) + ')" style="color:var(--accent-green)">→ PROJECT</button>' : '') +
+                        '<button class="m-btn m-btn-sm" onclick="archiveNote(' + jsArg(n.id) + ',this)">ARCHIVE</button>' +
+                        '<button class="m-btn m-btn-sm m-btn-danger" onclick="deleteNote(' + jsArg(n.id) + ',this)">DELETE</button>' +
                     '</div>' +
                 '</div>';
             }).join('');
@@ -289,7 +289,7 @@
 
         // --- Promote ---
         async function promoteToProject(noteId) {
-            const res = await fetch('/api/projects/promote/' + noteId, { method: 'POST' });
+            const res = await fetch('/api/projects/promote/' + encodeURIComponent(noteId), { method: 'POST' });
             const data = await res.json();
             if (data.error) { alert(data.error); return; }
             alert('Project created: ' + data.project_name);
@@ -299,18 +299,19 @@
         async function evaluateIdea(noteId, btn) {
             btn.textContent = 'SCANNING...';
             btn.disabled = true;
-            const res = await fetch('/api/ideas/' + noteId + '/evaluate', { method: 'POST' });
+            const res = await fetch('/api/ideas/' + encodeURIComponent(noteId) + '/evaluate', { method: 'POST' });
             const data = await res.json();
             if (data.error) { btn.textContent = 'ERROR'; return; }
 
             const modal = document.getElementById('modal');
             document.getElementById('modalTitle').textContent = 'EVALUATION :: ' + (data.verdict || '').toUpperCase();
-            const vc = {pursue:'var(--accent-green)',park:'var(--accent-orange)',pivot:'var(--accent-cyan)',kill:'var(--accent-red)'}[data.verdict] || 'var(--text-0)';
+            const verdictColors = {pursue:'var(--accent-green)',park:'var(--accent-orange)',pivot:'var(--accent-cyan)',kill:'var(--accent-red)'};
+            const vc = Object.prototype.hasOwnProperty.call(verdictColors, data.verdict) ? verdictColors[data.verdict] : 'var(--text-0)';
             let html = '<div style="display:flex;gap:var(--sp-3);flex-wrap:wrap;margin-bottom:var(--sp-4)">';
-            html += '<div class="m-stat"><div class="m-stat-value" style="color:'+vc+'">' + (data.verdict||'').toUpperCase() + '</div><div class="m-stat-label">VERDICT</div></div>';
-            html += '<div class="m-stat"><div class="m-stat-value">' + (data.difficulty||'?') + '/10</div><div class="m-stat-label">DIFFICULTY</div></div>';
-            html += '<div class="m-stat"><div class="m-stat-value">' + (data.market_potential||'?') + '</div><div class="m-stat-label">MARKET</div></div>';
-            html += '<div class="m-stat"><div class="m-stat-value">' + (data.competition||'?') + '</div><div class="m-stat-label">COMPETITION</div></div>';
+            html += '<div class="m-stat"><div class="m-stat-value" style="color:'+vc+'">' + escHtml((data.verdict||'').toUpperCase()) + '</div><div class="m-stat-label">VERDICT</div></div>';
+            html += '<div class="m-stat"><div class="m-stat-value">' + escHtml(data.difficulty||'?') + '/10</div><div class="m-stat-label">DIFFICULTY</div></div>';
+            html += '<div class="m-stat"><div class="m-stat-value">' + escHtml(data.market_potential||'?') + '</div><div class="m-stat-label">MARKET</div></div>';
+            html += '<div class="m-stat"><div class="m-stat-value">' + escHtml(data.competition||'?') + '</div><div class="m-stat-label">COMPETITION</div></div>';
             html += '</div>';
             html += '<div style="font-size:13px;color:var(--text-2);line-height:1.6">' + escHtml(data.summary || '') + '</div>';
             document.getElementById('modalContent').innerHTML = html;
@@ -322,13 +323,13 @@
 
         // --- Archive / Delete ---
         async function archiveNote(id, btn) {
-            await fetch('/api/notes/' + id + '/archive', { method: 'PATCH' });
+            await fetch('/api/notes/' + encodeURIComponent(id) + '/archive', { method: 'PATCH' });
             btn.closest('.m-panel').style.opacity = '0.2';
             setTimeout(() => btn.closest('.m-panel').remove(), 300);
         }
         async function deleteNote(id, btn) {
             if (!confirm('Delete this note?')) return;
-            await fetch('/api/notes/' + id, { method: 'DELETE' });
+            await fetch('/api/notes/' + encodeURIComponent(id), { method: 'DELETE' });
             btn.closest('.m-panel').style.opacity = '0.2';
             setTimeout(() => btn.closest('.m-panel').remove(), 300);
         }
@@ -339,7 +340,7 @@
             document.getElementById('modalTitle').textContent = type === 'daily' ? 'DAILY BRIEFING' : 'WEEKLY REPORT';
             document.getElementById('modalContent').textContent = 'GENERATING...';
             modal.classList.add('active');
-            const res = await fetch('/api/reviews/' + type);
+            const res = await fetch('/api/reviews/' + encodeURIComponent(type));
             const data = await res.json();
             document.getElementById('modalContent').textContent = data.review;
         }

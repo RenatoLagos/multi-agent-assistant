@@ -273,6 +273,7 @@
         </button>
     </div>
 
+    <script src="/safe-dom.js"></script>
     <script>
         const messagesEl = document.getElementById('messages');
         const textInput = document.getElementById('textInput');
@@ -322,18 +323,18 @@
             el.innerHTML = convs.map(c => {
                 const date = new Date(c.updated_at).toLocaleDateString('en', {month:'short', day:'numeric'});
                 const active = c.id === currentConvId ? 'active' : '';
-                return `<div class="conv-item ${active}" onclick="loadConversation('${c.id}')">
+                return `<div class="conv-item ${active}" onclick="loadConversation(${jsArg(c.id)})">
                     <div style="display:flex;align-items:center">
-                        <div class="conv-title" style="flex:1">${c.title || 'Untitled'}</div>
-                        <button onclick="event.stopPropagation();deleteConversation('${c.id}')" style="background:none;border:none;color:var(--text-dim);cursor:pointer;padding:2px 6px;font-size:14px;">✕</button>
+                        <div class="conv-title" style="flex:1">${escHtml(c.title || 'Untitled')}</div>
+                        <button onclick="event.stopPropagation();deleteConversation(${jsArg(c.id)})" style="background:none;border:none;color:var(--text-dim);cursor:pointer;padding:2px 6px;font-size:14px;">✕</button>
                     </div>
-                    <div class="conv-date">${date} · ${c.message_count} msgs</div>
+                    <div class="conv-date">${escHtml(date)} · ${escHtml(c.message_count)} msgs</div>
                 </div>`;
             }).join('');
         }
 
         async function deleteConversation(convId) {
-            await fetch(`/api/conversations/${convId}`, { method: 'DELETE' });
+            await fetch(`/api/conversations/${encodeURIComponent(convId)}`, { method: 'DELETE' });
             if (currentConvId === convId) {
                 currentConvId = null;
                 messagesEl.innerHTML = '';
@@ -346,7 +347,7 @@
             messagesEl.innerHTML = '';
 
             // Load messages from API
-            const res = await fetch(`/api/conversations/${convId}`);
+            const res = await fetch(`/api/conversations/${encodeURIComponent(convId)}`);
             const data = await res.json();
 
             for (const m of data.messages) {
@@ -505,13 +506,14 @@
 
         function showAgentBadge(meta) {
             if (!meta || !meta.agent) return;
-            const color = AGENT_COLORS[meta.agent] || AGENT_COLORS.strategy;
+            const color = Object.prototype.hasOwnProperty.call(AGENT_COLORS, meta.agent)
+                ? AGENT_COLORS[meta.agent] : AGENT_COLORS.strategy;
             const chain = meta.chain && meta.chain.length > 1 ? meta.chain.join(' → ') : meta.agent;
             const tools = meta.tools && meta.tools.length > 0 ? ' · ' + meta.tools.length + ' tools' : '';
 
             const div = document.createElement('div');
             div.style.cssText = 'align-self:flex-start;display:inline-flex;align-items:center;gap:var(--sp-2);background:' + color.bg + ';border:1px solid ' + color.color + ';border-radius:var(--r-sm);padding:4px 10px;font-family:var(--font-mono);font-size:10px;text-transform:uppercase;letter-spacing:0.06em;color:' + color.color + ';margin-bottom:4px;animation:m-fadeIn var(--dur-fast) var(--ease-sharp)';
-            div.innerHTML = color.icon + ' AGENT::' + chain.toUpperCase() + tools;
+            div.textContent = color.icon + ' AGENT::' + String(chain).toUpperCase() + tools;
             messagesEl.appendChild(div);
             messagesEl.scrollTop = messagesEl.scrollHeight;
         }
@@ -553,7 +555,7 @@
                     headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify({ title: draftTitle, body: draftDesc }),
                 }).then(() => {
-                    addMessage(`Idea saved: ${draftTitle}`, 'status');
+                    addMessage('Idea saved: ' + draftTitle, 'status');
                 });
             } else if (ws && ws.readyState === WebSocket.OPEN) {
                 ws.send(JSON.stringify({ type: 'confirm_draft', voice_mode: voiceMode }));
@@ -583,7 +585,7 @@
             const durText = duration ? `${duration} min` : '';
             card.innerHTML = `
                 <div style="font-family:var(--font-mono);font-size:10px;color:var(--accent-green);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:var(--sp-2)">Workout Draft — Confirm or add more details</div>
-                <div style="font-family:var(--font-display);font-size:16px;font-weight:600;color:var(--text-0);margin-bottom:var(--sp-1)">${escHtml(activity)} ${durText ? '<span style="font-size:12px;color:var(--text-3)">' + durText + '</span>' : ''}</div>
+                <div style="font-family:var(--font-display);font-size:16px;font-weight:600;color:var(--text-0);margin-bottom:var(--sp-1)">${escHtml(activity)} ${durText ? '<span style="font-size:12px;color:var(--text-3)">' + escHtml(durText) + '</span>' : ''}</div>
                 <div style="font-size:13px;color:var(--text-2);line-height:1.4;margin-bottom:var(--sp-3);white-space:pre-wrap">${escHtml(details || 'No details yet — tell me what exercises you did')}</div>
                 <div style="display:flex;gap:var(--sp-2)">
                     <button class="m-btn m-btn-primary" onclick="confirmDraft()" style="font-size:12px">Confirm</button>
@@ -604,7 +606,7 @@
             card.innerHTML = `
                 <div style="font-family:var(--font-mono);font-size:10px;color:var(--accent-orange);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:var(--sp-2)">Task Draft — Confirm or edit</div>
                 <div style="font-family:var(--font-display);font-size:16px;font-weight:600;color:var(--text-0);margin-bottom:var(--sp-1)">${escHtml(title)}</div>
-                <div style="font-family:var(--font-mono);font-size:11px;color:var(--text-3);margin-bottom:var(--sp-3)">${meta}</div>
+                <div style="font-family:var(--font-mono);font-size:11px;color:var(--text-3);margin-bottom:var(--sp-3)">${escHtml(meta)}</div>
                 <div style="display:flex;gap:var(--sp-2)">
                     <button class="m-btn m-btn-primary" onclick="confirmDraft()" style="font-size:12px">Confirm</button>
                     <button class="m-btn" onclick="discardDraft()" style="font-size:12px">Discard</button>
@@ -634,18 +636,23 @@
             card.scrollIntoView({ behavior: 'smooth' });
         }
 
-        function escHtml(s) {
-            const d = document.createElement('div');
-            d.textContent = s;
-            return d.innerHTML;
-        }
-
         function addMessage(text, sender, timestamp) {
             const div = document.createElement('div');
             div.className = `msg ${sender}`;
 
             const time = timestamp ? new Date(timestamp).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}) : '';
-            div.innerHTML = `${text}${time ? `<div class="meta">${time}</div>` : ''}`;
+            // Never build this from an HTML string: `text` is LLM output / stored history /
+            // transcripts and must stay inert. Text goes in via textContent only.
+            const body = document.createElement('span');
+            body.style.whiteSpace = 'pre-wrap';
+            body.textContent = text === null || text === undefined ? '' : String(text);
+            div.appendChild(body);
+            if (time) {
+                const meta = document.createElement('div');
+                meta.className = 'meta';
+                meta.textContent = time;
+                div.appendChild(meta);
+            }
 
             messagesEl.appendChild(div);
             messagesEl.scrollTop = messagesEl.scrollHeight;
@@ -786,7 +793,7 @@
                 formData.append('file', file);
 
                 const url = currentConvId
-                    ? `/api/image?conversation_id=${currentConvId}`
+                    ? `/api/image?conversation_id=${encodeURIComponent(currentConvId)}`
                     : '/api/image';
                 const res = await fetch(url, { method: 'POST', body: formData });
                 removeStatus();
@@ -829,7 +836,7 @@
                 formData.append('file', blob, `voice.webm`);
 
                 const audioUrl = currentConvId
-                    ? `/api/audio?conversation_id=${currentConvId}`
+                    ? `/api/audio?conversation_id=${encodeURIComponent(currentConvId)}`
                     : '/api/audio';
                 const res = await fetch(audioUrl, {
                     method: 'POST',
@@ -888,7 +895,13 @@
             const container = document.getElementById('toasts');
             const toast = document.createElement('div');
             toast.className = `toast ${data.level === 'urgent' ? 'urgent' : ''}`;
-            toast.innerHTML = `<div class="toast-title">${data.title || 'Notification'}</div><div class="toast-msg">${data.message || ''}</div>`;
+            const titleEl = document.createElement('div');
+            titleEl.className = 'toast-title';
+            titleEl.textContent = data.title || 'Notification';
+            const msgEl = document.createElement('div');
+            msgEl.className = 'toast-msg';
+            msgEl.textContent = data.message || '';
+            toast.append(titleEl, msgEl);
             container.appendChild(toast);
             setTimeout(() => toast.remove(), 9000);
         }
