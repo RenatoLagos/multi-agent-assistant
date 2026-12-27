@@ -18,11 +18,12 @@ import sys
 import urllib.parse
 import webbrowser
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
 
 import httpx
 from dotenv import dotenv_values
 
-ENV_PATH = "/home/rune/projects/second_brain_2/.env"
+ENV_PATH = Path(__file__).resolve().parents[1] / ".env"
 PORT = 8765
 REDIRECT_URI = f"http://localhost:{PORT}/callback"
 SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
