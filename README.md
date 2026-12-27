@@ -103,5 +103,5 @@ A personal tool, self-hosted for a single user. There are no accounts or multi-t
 ---
 
 Built by Renato Lagos:
-[portfolio](https://porfolio-renatolagos-projects.vercel.app) |
+[portfolio](https://renatolagos.vercel.app) |
 [LinkedIn](https://www.linkedin.com/in/renato-lagos/)
