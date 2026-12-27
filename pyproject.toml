@@ -1,7 +1,7 @@
 [project]
 name = "chief-of-staff"
 version = "0.1.0"
-description = "Private Chief of Staff — local-first personal operating system with durable memory"
+description = "Self-hosted personal assistant: voice and text capture, specialist LLM agents, and MCP in both directions"
 requires-python = ">= 3.12"
 dependencies = [
     "fastapi>=0.115.0",
