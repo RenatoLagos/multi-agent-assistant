@@ -8,7 +8,7 @@ import structlog
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
-from chief_of_staff.apps.api.auth import AuthMiddleware
+from chief_of_staff.apps.api.auth import AuthMiddleware, is_loopback_host
 from chief_of_staff.apps.api.routes.banking import router as banking_router
 from chief_of_staff.apps.api.routes.chat import router as chat_router
 from chief_of_staff.apps.api.routes.health import router as health_router
@@ -171,6 +171,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         api_key=settings.api_key.get_secret_value() if settings.api_key else None,
         tailscale_logins=settings.auth_tailscale_logins,
         allowed_origins=settings.auth_allowed_origins,
+        trust_tailscale_identity=is_loopback_host(settings.api_host),
     )
     # Outermost of all: even 401/403 answers and static files get the security headers.
     app.add_middleware(
@@ -191,6 +192,16 @@ def _log_auth_mode(settings: Settings) -> None:
         )
     has_key = settings.api_key is not None
     logins = len([x for x in settings.auth_tailscale_logins if x.strip()])
+    if not is_loopback_host(settings.api_host):
+        # Without `tailscale serve` in front, anyone who can reach the port can forge the header.
+        logger.error(
+            "auth_tailscale_header_disabled",
+            reason="api_host_not_loopback",
+            hint="Tailscale header auth is disabled because API_HOST is not a loopback address; "
+            "set API_HOST=127.0.0.1 and expose the API with `tailscale serve` "
+            "(bearer API key auth still works)",
+        )
+        logins = 0
     if not has_key and logins == 0:
         logger.error(
             "auth_not_configured",

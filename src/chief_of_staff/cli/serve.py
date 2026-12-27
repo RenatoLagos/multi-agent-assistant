@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import asyncio
-import ipaddress
 import logging
 
 import structlog
 import uvicorn
 
+from chief_of_staff.apps.api.auth import is_loopback_host
 from chief_of_staff.apps.api.main import create_app
 from chief_of_staff.settings import Settings
 
@@ -19,15 +19,6 @@ _NAME_TO_LEVEL: dict[str, int] = {
 }
 
 logger = structlog.get_logger()
-
-
-def _is_loopback(host: str) -> bool:
-    if host == "localhost":
-        return True
-    try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return False
 
 
 async def _run() -> None:
@@ -57,12 +48,13 @@ async def _run() -> None:
     )
     server = uvicorn.Server(config)
 
-    if not _is_loopback(settings.api_host):
+    if not is_loopback_host(settings.api_host):
         logger.warning(
             "api_reachable_on_network",
             host=settings.api_host,
-            hint="bind to 127.0.0.1 and expose the API through `tailscale serve`; a direct "
-            "listener lets any network peer reach the port and forge Tailscale identity headers",
+            hint="Tailscale header auth is disabled in this mode (only COS_API_KEY works); bind to "
+            "127.0.0.1 and expose the API through `tailscale serve` -- a direct listener lets "
+            "any network peer reach the port and forge Tailscale identity headers",
         )
 
     logger.info("starting_server", host=settings.api_host, port=settings.api_port)
